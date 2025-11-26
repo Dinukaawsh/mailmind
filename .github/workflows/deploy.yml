@@ -30,6 +30,7 @@ jobs:
           CONTAINER_PORT=${{ secrets.CONTAINER_PORT }}
           CONTAINER_NAME=${{ secrets.CONTAINER_NAME }}
           NEXT_PUBLIC_GMAIL_SETUP_WEBHOOK=${{ secrets.NEXT_PUBLIC_GMAIL_SETUP_WEBHOOK }}
+          JWT_SECRET=${{ secrets.JWT_SECRET }}
           EOL
 
       - name: Stop and remove existing containers
