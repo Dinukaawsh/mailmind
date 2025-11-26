@@ -43,20 +43,17 @@ export default function CreateDomainModal({
     try {
       setConnectingGmail(true);
 
-      // Call n8n webhook for Gmail setup
-      const webhookUrl =
-        process.env.NEXT_PUBLIC_GMAIL_SETUP_WEBHOOK ||
-        "https://n8n.isra-land.com/webhook/2e5ec21d-0a5e-4a14-af15-8881a0ac88e5";
+      // Call API route to setup Gmail (avoids CORS issues)
       const payload = {
         web: {
           email: sanitizedEmail,
           pass: sanitizedPassword,
-          host: sanitizedHost,
-          imapHost: sanitizedImapHost,
+          smtp_host: sanitizedHost,
+          imap_host: sanitizedImapHost,
         },
       };
 
-      const response = await fetch(webhookUrl, {
+      const response = await fetch("/api/gmail-setup", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

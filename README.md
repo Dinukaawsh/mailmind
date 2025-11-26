@@ -2,6 +2,18 @@
 
 A comprehensive email campaign management platform built with Next.js that enables businesses to create, manage, and automate email outreach campaigns with a human-like approach. The platform includes lead management, domain configuration, campaign analytics, and time-based restrictions for optimal email delivery.
 
+## 🔐 Authentication
+
+This application uses **JWT-based authentication** with MongoDB for user management. There is no public registration - users must be created by administrators.
+
+### Quick Start
+
+1. Copy `.env.local.example` to `.env.local` and configure
+2. Create your first user: `node scripts/createUser.js`
+3. Login at `/login`
+
+See [SETUP_GUIDE.md](SETUP_GUIDE.md) and [AUTH_SETUP.md](AUTH_SETUP.md) for detailed instructions.
+
 ## 🚀 Features
 
 ### Campaign Management

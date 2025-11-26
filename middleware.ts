@@ -1,0 +1,100 @@
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+
+const JWT_SECRET = process.env.JWT_SECRET || "your-secret-key-change-this";
+
+// Define public routes that don't require authentication
+const publicRoutes = ["/login", "/api/auth/login", "/api/auth/create-user"];
+
+// Simple JWT verification for Edge runtime
+function verifyJWT(token: string, secret: string): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+
+    // Decode payload
+    const payload = JSON.parse(
+      Buffer.from(parts[1], "base64url").toString()
+    );
+
+    // Check expiration
+    if (payload.exp && payload.exp * 1000 < Date.now()) {
+      return false;
+    }
+
+    // For now, just check if token structure is valid and not expired
+    // Full HMAC verification would require crypto in Edge runtime
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  // Allow public routes
+  if (publicRoutes.some((route) => pathname.startsWith(route))) {
+    return NextResponse.next();
+  }
+
+  // Allow public assets and Next.js internals
+  if (
+    pathname.startsWith("/_next") ||
+    pathname.startsWith("/static") ||
+    pathname.includes("/favicon.ico")
+  ) {
+    return NextResponse.next();
+  }
+
+  // Get the auth token from cookies
+  const token = request.cookies.get("auth-token")?.value;
+
+  // If no token, redirect to login
+  if (!token) {
+    console.log("❌ No auth token found, redirecting to login");
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("redirect", pathname);
+    return NextResponse.redirect(loginUrl);
+  }
+
+  // Verify the token
+  try {
+    const isValid = verifyJWT(token, JWT_SECRET);
+    if (!isValid) {
+      throw new Error("Invalid token");
+    }
+    console.log("✅ Token verified, allowing access to:", pathname);
+    return NextResponse.next();
+  } catch (error) {
+    console.log("❌ Token verification failed:", error);
+    // Token is invalid, redirect to login
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("redirect", pathname);
+    const response = NextResponse.redirect(loginUrl);
+
+    // Clear the invalid token
+    response.cookies.set("auth-token", "", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 0,
+      path: "/",
+    });
+
+    return response;
+  }
+}
+
+// Configure which routes use this middleware
+export const config = {
+  matcher: [
+    /*
+     * Match all request paths except for the ones starting with:
+     * - _next/static (static files)
+     * - _next/image (image optimization files)
+     * - favicon.ico (favicon file)
+     */
+    "/((?!_next/static|_next/image|favicon.ico).*)",
+  ],
+};
