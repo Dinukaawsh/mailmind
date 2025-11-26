@@ -43,10 +43,7 @@ export default function CreateDomainModal({
     try {
       setConnectingGmail(true);
 
-      // Call n8n webhook for Gmail setup
-      const webhookUrl =
-        process.env.NEXT_PUBLIC_GMAIL_SETUP_WEBHOOK ||
-        "https://mailmind.cloud/webhook/2e5ec21d-0a5e-4a14-af15-8881a0ac88e5";
+      // Call API route to setup Gmail (avoids CORS issues)
       const payload = {
         web: {
           email: sanitizedEmail,
@@ -56,7 +53,7 @@ export default function CreateDomainModal({
         },
       };
 
-      const response = await fetch(webhookUrl, {
+      const response = await fetch("/api/gmail-setup", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
