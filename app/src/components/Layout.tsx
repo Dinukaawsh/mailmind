@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Mail,
@@ -17,7 +17,8 @@ import {
   LogOut,
   HelpCircle,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import toast from "react-hot-toast";
 
 const navigation = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -28,7 +29,62 @@ const navigation = [
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [user, setUser] = useState<{
+    id: string;
+    email: string;
+    username: string;
+  } | null>(null);
+
+  // Don't show layout on login page
+  const isLoginPage = pathname === "/login";
+
+  // Fetch user data on mount
+  useEffect(() => {
+    // Skip fetching user on login page
+    if (isLoginPage) return;
+
+    const fetchUser = async () => {
+      try {
+        const response = await fetch("/api/auth/verify");
+        if (response.ok) {
+          const data = await response.json();
+          if (data.authenticated && data.user) {
+            setUser(data.user);
+          }
+        }
+      } catch (error) {
+        console.error("Error fetching user:", error);
+      }
+    };
+
+    fetchUser();
+  }, [isLoginPage]);
+
+  const handleLogout = async () => {
+    try {
+      const response = await fetch("/api/auth/logout", {
+        method: "POST",
+      });
+
+      if (response.ok) {
+        toast.success("Logged out successfully");
+        router.push("/login");
+        router.refresh();
+      } else {
+        toast.error("Logout failed");
+      }
+    } catch (error) {
+      console.error("Logout error:", error);
+      toast.error("An error occurred during logout");
+    }
+  };
+
+  // If on login page, just render children without layout
+  if (isLoginPage) {
+    return <>{children}</>;
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-purple-50 to-pink-50">
@@ -106,33 +162,32 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </nav>
 
           {/* User Profile Section */}
-          {/* <div className="p-4 border-t border-white/10">
-            <div className="bg-white/10 backdrop-blur-sm rounded-xl p-4 mb-3">
+          <div className="p-4 border-t border-gray-400">
+            <div className="bg-gray-400 rounded-xl p-4 mb-3">
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 bg-gradient-to-br from-purple-400 to-pink-400 rounded-full flex items-center justify-center">
                   <User className="w-5 h-5 text-white" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-white truncate">
-                    Admin User
+                  <p className="text-sm font-semibold text-[#05112b] truncate">
+                    {user?.username || "User"}
                   </p>
-                  <p className="text-xs text-purple-300 truncate">
-                    admin@mail-mind.com
+                  <p className="text-xs text-gray-600 truncate">
+                    {user?.email || "user@mail-mind.com"}
                   </p>
                 </div>
               </div>
               <div className="flex gap-2">
-                <button className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg transition-all">
-                  <Settings className="w-3.5 h-3.5" />
-                  Settings
-                </button>
-                <button className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-200 text-xs font-semibold rounded-lg transition-all">
+                <button
+                  onClick={handleLogout}
+                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-red-500/20 hover:bg-red-500/30 text-red-700 text-xs font-semibold rounded-lg transition-all"
+                >
                   <LogOut className="w-3.5 h-3.5" />
                   Logout
                 </button>
               </div>
             </div>
-          </div> */}
+          </div>
         </div>
       </aside>
 
@@ -183,17 +238,19 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               </button> */}
 
               {/* Profile */}
-              {/* <div className="hidden sm:flex items-center gap-3 pl-3 border-l border-gray-200">
+              <div className="hidden sm:flex items-center gap-3 pl-3 border-l border-gray-200">
                 <div className="text-right">
                   <p className="text-sm font-semibold text-gray-900">
-                    Admin User
+                    {user?.username || "User"}
                   </p>
-                  <p className="text-xs text-gray-500">Administrator</p>
+                  <p className="text-xs text-gray-500">
+                    {user?.email || "user@mail-mind.com"}
+                  </p>
                 </div>
                 <div className="w-10 h-10 bg-gradient-to-br from-purple-500 to-pink-500 rounded-full flex items-center justify-center shadow-lg">
                   <User className="w-5 h-5 text-white" />
                 </div>
-              </div> */}
+              </div>
             </div>
           </div>
         </header>
