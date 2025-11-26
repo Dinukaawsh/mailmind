@@ -29,6 +29,7 @@ jobs:
           ENABLE_WEBHOOK_PROCESSING=${{ secrets.ENABLE_WEBHOOK_PROCESSING }}
           CONTAINER_PORT=${{ secrets.CONTAINER_PORT }}
           CONTAINER_NAME=${{ secrets.CONTAINER_NAME }}
+          NEXT_PUBLIC_GMAIL_SETUP_WEBHOOK=${{ secrets.NEXT_PUBLIC_GMAIL_SETUP_WEBHOOK }}
           EOL
 
       - name: Stop and remove existing containers
