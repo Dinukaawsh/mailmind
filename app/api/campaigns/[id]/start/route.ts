@@ -227,6 +227,18 @@ export async function POST(
 
       clearTimeout(timeoutId);
 
+      // Update campaign status to 'launched' and set lastSentAt timestamp
+      await collection.updateOne(
+        { _id: new ObjectId(id) },
+        {
+          $set: {
+            status: "launched",
+            lastSentAt: new Date().toISOString(),
+          },
+        }
+      );
+      console.log(`✅ Campaign ${id} status updated to 'launched'`);
+
       // Get response from webhook (even if status is not ok, we want to return the response)
       let webhookResponseData: any = {};
       const contentType = webhookResponse.headers.get("content-type");

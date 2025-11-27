@@ -81,6 +81,19 @@ async function saveLogsToDatabase(
         lastUpdated: new Date(),
       });
     }
+
+    // If campaign is complete, update campaign status to 'completed'
+    if (isComplete && ObjectId.isValid(campaignId)) {
+      await db.collection("campaigns").updateOne(
+        { _id: new ObjectId(campaignId) },
+        {
+          $set: {
+            status: "completed",
+          },
+        }
+      );
+      console.log(`✅ Campaign ${campaignId} status updated to 'completed'`);
+    }
   } catch (error) {
     console.error("Failed to save logs to database:", error);
     // Don't throw - we still want to return success even if DB save fails

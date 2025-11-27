@@ -158,8 +158,8 @@ export default function DashboardCampaignModal({
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case "active":
-        return <PlayCircle className="w-6 h-6 text-green-500" />;
+      case "launched":
+        return <PlayCircle className="w-6 h-6 text-purple-500" />;
       case "paused":
         return <PauseCircle className="w-6 h-6 text-yellow-500" />;
       case "completed":
@@ -171,8 +171,8 @@ export default function DashboardCampaignModal({
 
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
-      case "active":
-        return "bg-green-100 text-green-800 border-green-200";
+      case "launched":
+        return "bg-purple-100 text-purple-800 border-purple-200";
       case "paused":
         return "bg-yellow-100 text-yellow-800 border-yellow-200";
       case "completed":

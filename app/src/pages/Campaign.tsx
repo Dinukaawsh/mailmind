@@ -386,6 +386,12 @@ export default function CampaignsPage() {
         console.log(
           `✅ Streaming stopped for campaign ${campaignId} - Campaign completed`
         );
+
+        // Reload campaigns to get updated status from backend
+        setTimeout(() => {
+          console.log("🔄 Reloading campaigns to refresh status...");
+          loadCampaigns();
+        }, 1000); // Small delay to ensure backend has processed the update
       }
     } catch (error) {
       // Silently fail - logs might not be available yet
@@ -714,14 +720,14 @@ export default function CampaignsPage() {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case "active":
-        return "bg-green-100 text-green-800";
+      case "launched":
+        return "bg-purple-100 text-purple-800 border-purple-200";
       case "completed":
-        return "bg-blue-100 text-blue-800";
+        return "bg-blue-100 text-blue-800 border-blue-200";
       case "paused":
-        return "bg-yellow-100 text-yellow-800";
+        return "bg-yellow-100 text-yellow-800 border-yellow-200";
       default:
-        return "bg-gray-100 text-gray-800";
+        return "bg-gray-100 text-gray-800 border-gray-200";
     }
   };
 
@@ -889,13 +895,13 @@ export default function CampaignsPage() {
               <p className="mt-3 text-4xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent">
                 {
                   campaigns.filter(
-                    (c) => c.status === "active" && c.isActive !== false
+                    (c) => c.status === "launched" && c.isActive !== false
                   ).length
                 }
               </p>
               <p className="mt-2 text-sm text-gray-500 flex items-center">
                 <PlayCircle className="w-3 h-3 mr-1 text-blue-600" />
-                Active campaigns
+                Currently running
               </p>
             </div>
             <div className="ml-4 p-3 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl">
@@ -1090,9 +1096,9 @@ export default function CampaignsPage() {
                   const scheduleInfo = getScheduleDisplay(campaign);
                   const getStatusIcon = (status: string) => {
                     switch (status) {
-                      case "active":
+                      case "launched":
                         return (
-                          <PlayCircle className="w-4 h-4 text-green-500" />
+                          <PlayCircle className="w-4 h-4 text-purple-500" />
                         );
                       case "paused":
                         return (
@@ -1178,22 +1184,14 @@ export default function CampaignsPage() {
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex flex-col gap-1">
                           <span
-                            className={`inline-flex items-center px-3 py-1 text-xs font-bold rounded-full border ${
-                              campaignsWithHistoricalLogs.has(campaign.id)
-                                ? "bg-purple-100 text-purple-800 border-purple-200"
-                                : getStatusColor(campaign.status)
-                            }`}
+                            className={`inline-flex items-center px-3 py-1 text-xs font-bold rounded-full border ${getStatusColor(
+                              campaign.status
+                            )}`}
                           >
-                            {campaignsWithHistoricalLogs.has(campaign.id) ? (
-                              <CheckCircle className="w-4 h-4 text-purple-500" />
-                            ) : (
-                              getStatusIcon(campaign.status)
-                            )}
+                            {getStatusIcon(campaign.status)}
                             <span className="ml-1.5">
-                              {campaignsWithHistoricalLogs.has(campaign.id)
-                                ? "Launched"
-                                : campaign.status.charAt(0).toUpperCase() +
-                                  campaign.status.slice(1)}
+                              {campaign.status.charAt(0).toUpperCase() +
+                                campaign.status.slice(1)}
                             </span>
                           </span>
                           {campaign.processingStatus === "processing" && (

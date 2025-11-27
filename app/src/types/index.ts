@@ -6,7 +6,7 @@ export interface Campaign {
   replyRate: number;
   bounceRate: number;
   unsubscribeCount: number;
-  status: "active" | "completed" | "paused";
+  status: "paused" | "launched" | "completed";
   createdAt: string;
   startDate?: string;
   startTime?: string;
