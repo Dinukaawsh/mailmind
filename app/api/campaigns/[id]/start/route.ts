@@ -92,11 +92,15 @@ export async function POST(
     }
 
     // Get base URL for logs endpoint
-    const baseUrl =
+    let baseUrl =
       process.env.NEXT_PUBLIC_BASE_URL ||
       (process.env.VERCEL_URL
         ? `https://${process.env.VERCEL_URL}`
         : "http://localhost:3000");
+
+    // Normalize base URL - remove trailing slash if present
+    baseUrl = baseUrl.replace(/\/$/, "");
+
     const logsEndpointUrl = `${baseUrl}/api/campaigns/${id}/logs`;
 
     // Normalize email column in CSV data to ensure it's always "Email" before sending to webhook

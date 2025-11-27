@@ -1,14 +1,29 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { X, Upload, Image as ImageIcon, Eye } from "lucide-react";
-import { Campaign, Domain } from "../types";
+import {
+  X,
+  Upload,
+  Image as ImageIcon,
+  Eye,
+  Search,
+  Trash2,
+} from "lucide-react";
+import { Campaign, Domain, Unsubscriber } from "../types";
 import Papa from "papaparse";
 import toast from "react-hot-toast";
 import RemoveLeadsConfirmModal from "./RemoveLeadsConfirmModal";
 import RemoveLeadConfirmModal from "./RemoveLeadConfirmModal";
-import { Dropdown, DropdownOption, Input, DatePicker, TimePicker } from "./ui";
+import {
+  Dropdown,
+  DropdownOption,
+  Input,
+  DatePicker,
+  TimePicker,
+  Checkbox,
+} from "./ui";
 import TemplateEditor from "./ui/TemplateEditor";
+import { unsubscriberApi } from "../utils/api";
 
 interface EditCampaignModalProps {
   isOpen: boolean;
@@ -77,6 +92,37 @@ export default function EditCampaignModal({
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [csvData, setCsvData] = useState<any[]>(campaign.csvData || []);
   const [csvColumns, setCsvColumns] = useState<string[]>([]);
+  const [selectedLeads, setSelectedLeads] = useState<Set<number>>(new Set());
+  const [searchQuery, setSearchQuery] = useState("");
+  const [unsubscribedEmails, setUnsubscribedEmails] = useState<Set<string>>(
+    new Set()
+  );
+
+  // Load unsubscribers when modal opens
+  useEffect(() => {
+    if (isOpen) {
+      loadUnsubscribers();
+    }
+  }, [isOpen]);
+
+  const loadUnsubscribers = async () => {
+    try {
+      const data = await unsubscriberApi.getAll();
+      const emailSet = new Set(
+        data.map((unsub: Unsubscriber) => unsub.Email.toLowerCase())
+      );
+      setUnsubscribedEmails(emailSet);
+    } catch (error) {
+      console.error("Failed to load unsubscribers", error);
+    }
+  };
+
+  // Helper function to check if a lead is unsubscribed
+  const isLeadUnsubscribed = (lead: any): boolean => {
+    const email = lead.Email || lead.email;
+    if (!email) return false;
+    return unsubscribedEmails.has(email.toLowerCase());
+  };
 
   // Reset form state when campaign changes or modal opens
   useEffect(() => {
@@ -103,6 +149,8 @@ export default function EditCampaignModal({
       setImageError(false);
       setCsvData(campaign.csvData || []);
       setCsvFile(null);
+      setSelectedLeads(new Set());
+      setSearchQuery("");
     }
   }, [isOpen, campaign?.id]);
 
@@ -267,11 +315,32 @@ export default function EditCampaignModal({
               (key) => key.trim() !== ""
             );
             setCsvColumns(columns);
-            toast.success(
-              `Loaded ${
-                normalizedData.length
-              } leads from CSV with columns: ${columns.join(", ")}`
-            );
+
+            // Check for unsubscribed leads
+            const unsubscribedCount = normalizedData.filter((lead) => {
+              const email = lead.Email || lead.email;
+              return email && unsubscribedEmails.has(email.toLowerCase());
+            }).length;
+
+            if (unsubscribedCount > 0) {
+              toast.success(
+                `Loaded ${normalizedData.length} leads. Found ${unsubscribedCount} unsubscribed lead(s) (shown as blurred).`,
+                { duration: 5000 }
+              );
+            } else {
+              toast.success(
+                `Loaded ${
+                  normalizedData.length
+                } leads from CSV with columns: ${columns.join(", ")}`
+              );
+            }
+
+            // Auto-select all selectable leads (excluding unsubscribed ones)
+            const selectableIndices = normalizedData
+              .map((lead, idx) => ({ lead, idx }))
+              .filter(({ lead }) => !isLeadUnsubscribed(lead))
+              .map(({ idx }) => idx);
+            setSelectedLeads(new Set(selectableIndices));
           } else {
             setCsvData([]);
             setCsvColumns([]);
@@ -291,6 +360,60 @@ export default function EditCampaignModal({
       },
     });
   };
+
+  // Lead selection functions
+  const toggleLeadSelection = (index: number) => {
+    const newSelected = new Set(selectedLeads);
+    if (newSelected.has(index)) {
+      newSelected.delete(index);
+    } else {
+      newSelected.add(index);
+    }
+    setSelectedLeads(newSelected);
+  };
+
+  const toggleSelectAll = () => {
+    // Get selectable (non-unsubscribed) leads from filtered data
+    const selectableIndices = filteredCsvData
+      .map((lead) => csvData.findIndex((item) => item === lead))
+      .filter((idx) => !isLeadUnsubscribed(csvData[idx]));
+
+    // Check if all selectable leads are already selected
+    const allSelectableSelected = selectableIndices.every((idx) =>
+      selectedLeads.has(idx)
+    );
+
+    if (allSelectableSelected && selectableIndices.length > 0) {
+      // Deselect all selectable leads
+      const newSelected = new Set(selectedLeads);
+      selectableIndices.forEach((idx) => newSelected.delete(idx));
+      setSelectedLeads(newSelected);
+    } else {
+      // Select all selectable leads
+      const newSelected = new Set(selectedLeads);
+      selectableIndices.forEach((idx) => newSelected.add(idx));
+      setSelectedLeads(newSelected);
+    }
+  };
+
+  const removeSelectedLeads = () => {
+    const remainingLeads = csvData.filter((_, idx) => !selectedLeads.has(idx));
+    setCsvData(remainingLeads);
+    setSelectedLeads(new Set());
+    toast.success(
+      `Removed ${selectedLeads.size} lead(s). ${remainingLeads.length} remaining.`
+    );
+  };
+
+  // Filter CSV data based on search query
+  const filteredCsvData = csvData.filter((lead) => {
+    if (!searchQuery.trim()) return true;
+
+    const query = searchQuery.toLowerCase();
+    return Object.values(lead).some((value) =>
+      String(value).toLowerCase().includes(query)
+    );
+  });
 
   const uploadFileToS3 = async (
     file: File,
@@ -716,14 +839,85 @@ export default function EditCampaignModal({
             {/* Leads Section */}
             {csvData.length > 0 && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Leads ({csvData.length} total)
-                </label>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-3">
+                    <label className="block text-sm font-medium text-gray-700">
+                      Campaign Leads ({csvData.length} total)
+                    </label>
+                    {(() => {
+                      const unsubscribedCount = csvData.filter((lead) =>
+                        isLeadUnsubscribed(lead)
+                      ).length;
+                      return unsubscribedCount > 0 ? (
+                        <span className="text-xs px-2 py-1 bg-red-100 text-red-700 rounded-full font-medium">
+                          {unsubscribedCount} unsubscribed (shown as blurred)
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
+                  {selectedLeads.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={removeSelectedLeads}
+                      className="flex items-center gap-2 px-3 py-1.5 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-colors text-sm font-medium"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      Remove Selected ({selectedLeads.size})
+                    </button>
+                  )}
+                </div>
+
+                {/* Search Bar */}
+                <div className="mb-3">
+                  <Input
+                    type="text"
+                    placeholder="Search leads..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    leftIcon={<Search className="w-4 h-4" />}
+                    helperText={
+                      searchQuery
+                        ? `Showing ${filteredCsvData.length} of ${csvData.length} leads`
+                        : undefined
+                    }
+                    inputSize="sm"
+                  />
+                </div>
+
                 <div className="bg-gray-50 rounded-lg border border-gray-200 p-4">
                   <div className="overflow-x-auto max-h-96 overflow-y-auto">
                     <table className="min-w-full divide-y divide-gray-200 bg-white rounded-lg">
-                      <thead className="bg-gray-100 sticky top-0 z-10">
+                      <thead className="bg-gray-100 sticky top-0 z-10 shadow-sm">
                         <tr>
+                          <th className="px-4 py-3 text-left bg-gray-100">
+                            {(() => {
+                              const selectableLeads = filteredCsvData
+                                .map((lead) =>
+                                  csvData.findIndex((item) => item === lead)
+                                )
+                                .filter(
+                                  (idx) => !isLeadUnsubscribed(csvData[idx])
+                                );
+                              const selectedCount = selectableLeads.filter(
+                                (idx) => selectedLeads.has(idx)
+                              ).length;
+
+                              return (
+                                <Checkbox
+                                  checked={
+                                    selectableLeads.length > 0 &&
+                                    selectedCount === selectableLeads.length
+                                  }
+                                  onChange={toggleSelectAll}
+                                  indeterminate={
+                                    selectedCount > 0 &&
+                                    selectedCount < selectableLeads.length
+                                  }
+                                  size="md"
+                                />
+                              );
+                            })()}
+                          </th>
                           {Object.keys(csvData[0] || {}).map((key) => (
                             <th
                               key={key}
@@ -738,57 +932,119 @@ export default function EditCampaignModal({
                         </tr>
                       </thead>
                       <tbody className="bg-white divide-y divide-gray-200">
-                        {csvData.map((lead, index) => (
-                          <tr key={index} className="hover:bg-gray-50">
-                            {Object.entries(lead).map(
-                              ([key, value], valueIndex) => (
-                                <td key={valueIndex} className="px-3 py-3">
-                                  <input
-                                    type="text"
-                                    value={String(value || "")}
-                                    onChange={(e) => {
-                                      const updatedData = [...csvData];
-                                      updatedData[index] = {
-                                        ...updatedData[index],
-                                        [key]: e.target.value,
-                                      };
-                                      setCsvData(updatedData);
-                                    }}
-                                    className="w-full min-w-[180px] px-3 py-2 text-sm border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-[#beb7c9] focus:border-[#beb7c9] text-gray-900 placeholder-gray-400 outline-none transition-all"
-                                    placeholder={`Enter ${key.toLowerCase()}`}
+                        {filteredCsvData.length > 0 ? (
+                          filteredCsvData.map((lead, displayIndex) => {
+                            const actualIndex = csvData.findIndex(
+                              (item) => item === lead
+                            );
+                            const isSelected = selectedLeads.has(actualIndex);
+                            const isUnsubscribed = isLeadUnsubscribed(lead);
+
+                            return (
+                              <tr
+                                key={actualIndex}
+                                className={`hover:bg-gray-50 transition-colors ${
+                                  isSelected ? "bg-gray-100" : ""
+                                } ${
+                                  isUnsubscribed
+                                    ? "bg-red-50/50 opacity-60"
+                                    : ""
+                                }`}
+                                title={
+                                  isUnsubscribed
+                                    ? "This lead has unsubscribed"
+                                    : ""
+                                }
+                              >
+                                <td className="px-4 py-3">
+                                  <Checkbox
+                                    checked={isSelected}
+                                    onChange={() =>
+                                      toggleLeadSelection(actualIndex)
+                                    }
+                                    size="md"
+                                    disabled={isUnsubscribed}
                                   />
                                 </td>
-                              )
-                            )}
-                            <td className="px-4 py-3 whitespace-nowrap sticky right-0 bg-white">
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onPreview(
-                                      lead,
-                                      formData.template,
-                                      formData.subject,
-                                      bodyImage
-                                    )
-                                  }
-                                  className="p-2 text-[#05112b] hover:text-[#05112b]/80 hover:bg-gray-100 rounded-lg transition-colors"
-                                  title="Preview email for this lead"
-                                >
-                                  <Eye className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onRemoveLead(index)}
-                                  className="p-2 text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg transition-colors"
-                                  title="Remove this lead"
-                                >
-                                  <X className="w-4 h-4" />
-                                </button>
-                              </div>
+                                {Object.entries(lead).map(
+                                  ([key, value], valueIndex) => (
+                                    <td
+                                      key={valueIndex}
+                                      className="px-4 py-3 whitespace-nowrap"
+                                    >
+                                      <input
+                                        type="text"
+                                        value={String(value || "")}
+                                        onChange={(e) => {
+                                          const updatedData = [...csvData];
+                                          updatedData[actualIndex] = {
+                                            ...updatedData[actualIndex],
+                                            [key]: e.target.value,
+                                          };
+                                          setCsvData(updatedData);
+                                        }}
+                                        className={`w-full min-w-[180px] px-3 py-2 text-sm border-2 border-gray-300 rounded-lg focus:ring-2 focus:ring-[#beb7c9] focus:border-[#beb7c9] placeholder-gray-400 outline-none transition-all ${
+                                          isUnsubscribed
+                                            ? "text-red-600 line-through blur-[0.5px] bg-red-50"
+                                            : "text-gray-900"
+                                        }`}
+                                        placeholder={`Enter ${key.toLowerCase()}`}
+                                        disabled={isUnsubscribed}
+                                      />
+                                    </td>
+                                  )
+                                )}
+                                <td className="px-4 py-3 whitespace-nowrap">
+                                  {isUnsubscribed ? (
+                                    <span
+                                      className="text-red-600 text-xs font-medium"
+                                      title="This lead has unsubscribed and cannot be contacted"
+                                    >
+                                      Unsubscribed
+                                    </span>
+                                  ) : (
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onPreview(
+                                            lead,
+                                            formData.template,
+                                            formData.subject,
+                                            bodyImage
+                                          )
+                                        }
+                                        className="p-2 text-[#05112b] hover:text-[#05112b]/80 hover:bg-gray-100 rounded-lg transition-colors"
+                                        title="Preview email for this lead"
+                                      >
+                                        <Eye className="w-4 h-4" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onRemoveLead(actualIndex)
+                                        }
+                                        className="p-2 text-red-600 hover:text-red-800 hover:bg-red-50 rounded-lg transition-colors"
+                                        title="Remove this lead"
+                                      >
+                                        <X className="w-4 h-4" />
+                                      </button>
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        ) : (
+                          <tr>
+                            <td
+                              colSpan={Object.keys(csvData[0] || {}).length + 2}
+                              className="px-4 py-8 text-center text-sm text-gray-500"
+                            >
+                              No leads found matching "{searchQuery}"
                             </td>
                           </tr>
-                        ))}
+                        )}
                       </tbody>
                     </table>
                   </div>

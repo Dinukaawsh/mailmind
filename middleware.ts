@@ -13,9 +13,7 @@ function verifyJWT(token: string, secret: string): boolean {
     if (parts.length !== 3) return false;
 
     // Decode payload
-    const payload = JSON.parse(
-      Buffer.from(parts[1], "base64url").toString()
-    );
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString());
 
     // Check expiration
     if (payload.exp && payload.exp * 1000 < Date.now()) {
@@ -35,6 +33,12 @@ export function middleware(request: NextRequest) {
 
   // Allow public routes
   if (publicRoutes.some((route) => pathname.startsWith(route))) {
+    return NextResponse.next();
+  }
+
+  // Allow external webhooks (n8n) to POST logs to the campaign logs endpoint
+  // e.g. POST /api/campaigns/<id>/logs
+  if (/^\/api\/campaigns\/[^/]+\/logs\/?$/.test(pathname)) {
     return NextResponse.next();
   }
 

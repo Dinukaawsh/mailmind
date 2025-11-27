@@ -398,13 +398,26 @@ export default function CreateCampaignModal({
   };
 
   const toggleSelectAll = () => {
-    if (selectedLeads.size === filteredCsvData.length) {
-      setSelectedLeads(new Set());
+    // Get selectable (non-unsubscribed) leads from filtered data
+    const selectableIndices = filteredCsvData
+      .map((lead) => csvData.findIndex((item) => item === lead))
+      .filter((idx) => !isLeadUnsubscribed(csvData[idx]));
+
+    // Check if all selectable leads are already selected
+    const allSelectableSelected = selectableIndices.every((idx) =>
+      selectedLeads.has(idx)
+    );
+
+    if (allSelectableSelected && selectableIndices.length > 0) {
+      // Deselect all selectable leads
+      const newSelected = new Set(selectedLeads);
+      selectableIndices.forEach((idx) => newSelected.delete(idx));
+      setSelectedLeads(newSelected);
     } else {
-      const allIndices = new Set(
-        filteredCsvData.map((_, idx) => csvData.findIndex((lead) => lead === _))
-      );
-      setSelectedLeads(allIndices);
+      // Select all selectable leads
+      const newSelected = new Set(selectedLeads);
+      selectableIndices.forEach((idx) => newSelected.add(idx));
+      setSelectedLeads(newSelected);
     }
   };
 
@@ -718,19 +731,33 @@ export default function CreateCampaignModal({
                           <thead className="bg-gray-100 sticky top-0 z-10 shadow-sm">
                             <tr>
                               <th className="px-4 py-3 text-left bg-gray-100">
-                                <Checkbox
-                                  checked={
-                                    selectedLeads.size ===
-                                      filteredCsvData.length &&
-                                    filteredCsvData.length > 0
-                                  }
-                                  onChange={toggleSelectAll}
-                                  indeterminate={
-                                    selectedLeads.size > 0 &&
-                                    selectedLeads.size < filteredCsvData.length
-                                  }
-                                  size="md"
-                                />
+                                {(() => {
+                                  const selectableLeads = filteredCsvData
+                                    .map((lead) =>
+                                      csvData.findIndex((item) => item === lead)
+                                    )
+                                    .filter(
+                                      (idx) => !isLeadUnsubscribed(csvData[idx])
+                                    );
+                                  const selectedCount = selectableLeads.filter(
+                                    (idx) => selectedLeads.has(idx)
+                                  ).length;
+
+                                  return (
+                                    <Checkbox
+                                      checked={
+                                        selectableLeads.length > 0 &&
+                                        selectedCount === selectableLeads.length
+                                      }
+                                      onChange={toggleSelectAll}
+                                      indeterminate={
+                                        selectedCount > 0 &&
+                                        selectedCount < selectableLeads.length
+                                      }
+                                      size="md"
+                                    />
+                                  );
+                                })()}
                               </th>
                               {Object.keys(csvData[0] || {}).map((key) => (
                                 <th

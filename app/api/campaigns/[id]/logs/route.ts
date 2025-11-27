@@ -93,6 +93,8 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  console.log(`📨 Received POST to /api/campaigns/${id}/logs`);
+
   try {
     if (!ObjectId.isValid(id)) {
       return NextResponse.json(
@@ -102,6 +104,7 @@ export async function POST(
     }
 
     const body = await request.json();
+    console.log(`📦 Logs POST body:`, JSON.stringify(body, null, 2));
 
     // Check if this is a completion message
     // Support multiple formats including campaign statistics
