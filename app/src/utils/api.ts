@@ -176,6 +176,8 @@ export const campaignApi = {
       `/api/campaigns/${campaignId}/replies/${replyId}/read`,
       { method: "POST" }
     ),
+  getTrackedEmailsCounts: () =>
+    fetchWithError<Record<string, number>>("/api/campaigns/tracked-emails"),
 };
 
 // Domain API

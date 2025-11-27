@@ -113,6 +113,9 @@ export default function CampaignsPage() {
   >({});
   const [detailsModalTab, setDetailsModalTab] =
     useState<DetailsTab>("overview");
+  const [trackedEmailsCounts, setTrackedEmailsCounts] = useState<
+    Record<string, number>
+  >({});
 
   // Load time restriction preference from localStorage
   useEffect(() => {
@@ -210,6 +213,16 @@ export default function CampaignsPage() {
     }
   };
 
+  const loadTrackedEmailsCounts = async () => {
+    try {
+      const counts = await campaignApi.getTrackedEmailsCounts();
+      setTrackedEmailsCounts(counts);
+    } catch (error) {
+      console.error("Failed to load tracked emails counts", error);
+      // Don't show error to user, silently fail
+    }
+  };
+
   const loadCampaigns = async () => {
     try {
       setLoading(true);
@@ -234,6 +247,9 @@ export default function CampaignsPage() {
         })
       );
       setCampaignsWithHistoricalLogs(campaignsWithLogs);
+
+      // Load tracked emails counts
+      loadTrackedEmailsCounts();
     } catch (error) {
       toast.error("Failed to load campaigns");
       console.error(error);
@@ -1059,6 +1075,9 @@ export default function CampaignsPage() {
                     Leads
                   </th>
                   <th className="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">
+                    Opens
+                  </th>
+                  <th className="px-6 py-4 text-left text-xs font-bold text-gray-700 uppercase tracking-wider">
                     Status
                   </th>
                   <th className="px-6 py-4 text-right text-xs font-bold text-gray-700 uppercase tracking-wider">
@@ -1149,16 +1168,32 @@ export default function CampaignsPage() {
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="flex items-center">
+                          <Activity className="w-4 h-4 text-emerald-500 mr-2" />
+                          <span className="text-sm font-semibold text-emerald-600">
+                            {trackedEmailsCounts[campaign.id] || 0}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex flex-col gap-1">
                           <span
-                            className={`inline-flex items-center px-3 py-1 text-xs font-bold rounded-full border ${getStatusColor(
-                              campaign.status
-                            )}`}
+                            className={`inline-flex items-center px-3 py-1 text-xs font-bold rounded-full border ${
+                              campaignsWithHistoricalLogs.has(campaign.id)
+                                ? "bg-purple-100 text-purple-800 border-purple-200"
+                                : getStatusColor(campaign.status)
+                            }`}
                           >
-                            {getStatusIcon(campaign.status)}
+                            {campaignsWithHistoricalLogs.has(campaign.id) ? (
+                              <CheckCircle className="w-4 h-4 text-purple-500" />
+                            ) : (
+                              getStatusIcon(campaign.status)
+                            )}
                             <span className="ml-1.5">
-                              {campaign.status.charAt(0).toUpperCase() +
-                                campaign.status.slice(1)}
+                              {campaignsWithHistoricalLogs.has(campaign.id)
+                                ? "Launched"
+                                : campaign.status.charAt(0).toUpperCase() +
+                                  campaign.status.slice(1)}
                             </span>
                           </span>
                           {campaign.processingStatus === "processing" && (
@@ -1199,22 +1234,31 @@ export default function CampaignsPage() {
                           </button>
                           {activeTab === "active" && (
                             <>
-                              <button
-                                onClick={() => handleEditClick(campaign)}
-                                className="p-2 text-purple-600 hover:bg-purple-50 rounded-lg transition-all border border-transparent hover:border-purple-200"
-                                title="Edit Campaign"
-                              >
-                                <Edit className="w-5 h-5" />
-                              </button>
+                              {/* Only show edit button if campaign hasn't been launched yet */}
+                              {!campaignsWithHistoricalLogs.has(
+                                campaign.id
+                              ) && (
+                                <button
+                                  onClick={() => handleEditClick(campaign)}
+                                  className="p-2 text-purple-600 hover:bg-purple-50 rounded-lg transition-all border border-transparent hover:border-purple-200"
+                                  title="Edit Campaign"
+                                >
+                                  <Edit className="w-5 h-5" />
+                                </button>
+                              )}
                               <button
                                 className={`p-2 rounded-lg transition-all border border-transparent ${
-                                  isWithinAllowedHours() &&
-                                  campaign.processingStatus === "ready"
+                                  campaignsWithHistoricalLogs.has(campaign.id)
+                                    ? "text-gray-400 cursor-not-allowed opacity-50"
+                                    : isWithinAllowedHours() &&
+                                      campaign.processingStatus === "ready"
                                     ? "text-green-600 hover:bg-green-50 hover:border-green-200"
                                     : "text-gray-400 cursor-not-allowed opacity-50"
                                 }`}
                                 title={
-                                  campaign.processingStatus === "processing"
+                                  campaignsWithHistoricalLogs.has(campaign.id)
+                                    ? "Campaign has already been launched and cannot be launched again"
+                                    : campaign.processingStatus === "processing"
                                     ? "Campaign is being processed by webhook. Please wait..."
                                     : campaign.processingStatus === "error"
                                     ? "Campaign processing failed. Please try recreating the campaign."
@@ -1226,6 +1270,12 @@ export default function CampaignsPage() {
                                 }
                                 onClick={() => {
                                   if (
+                                    campaignsWithHistoricalLogs.has(campaign.id)
+                                  ) {
+                                    toast.error(
+                                      "This campaign has already been launched and cannot be launched again."
+                                    );
+                                  } else if (
                                     campaign.processingStatus === "processing"
                                   ) {
                                     toast.error(
@@ -1246,6 +1296,9 @@ export default function CampaignsPage() {
                                   }
                                 }}
                                 disabled={
+                                  campaignsWithHistoricalLogs.has(
+                                    campaign.id
+                                  ) ||
                                   !isWithinAllowedHours() ||
                                   campaign.processingStatus !== "ready"
                                 }

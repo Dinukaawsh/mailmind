@@ -9,8 +9,8 @@ import {
   Trash2,
   Search,
 } from "lucide-react";
-import { campaignApi, domainApi } from "../utils/api";
-import { Domain } from "../types";
+import { campaignApi, domainApi, unsubscriberApi } from "../utils/api";
+import { Domain, Unsubscriber } from "../types";
 import toast from "react-hot-toast";
 import Papa from "papaparse";
 import PreviewModal from "./PreviewModal";
@@ -68,10 +68,14 @@ export default function CreateCampaignModal({
   const [previewLead, setPreviewLead] = useState<any | null>(null);
   const [previewContent, setPreviewContent] = useState<string>("");
   const [previewSubject, setPreviewSubject] = useState<string>("");
+  const [unsubscribedEmails, setUnsubscribedEmails] = useState<Set<string>>(
+    new Set()
+  );
 
   useEffect(() => {
     if (isOpen) {
       loadDomains();
+      loadUnsubscribers();
     }
   }, [isOpen]);
 
@@ -82,6 +86,20 @@ export default function CreateCampaignModal({
     } catch (error) {
       console.error("Failed to load domains", error);
       toast.error("Failed to load domains");
+    }
+  };
+
+  const loadUnsubscribers = async () => {
+    try {
+      const data = await unsubscriberApi.getAll();
+      // Create a Set of lowercase emails for case-insensitive comparison
+      const emailSet = new Set(
+        data.map((unsub: Unsubscriber) => unsub.Email.toLowerCase())
+      );
+      setUnsubscribedEmails(emailSet);
+    } catch (error) {
+      console.error("Failed to load unsubscribers", error);
+      // Don't show error toast to user, silently fail
     }
   };
 
@@ -113,6 +131,13 @@ export default function CreateCampaignModal({
     setBodyImageFile(null);
     setBodyImageS3Url("");
     setCsvFileS3Url("");
+  };
+
+  // Helper function to check if a lead is unsubscribed
+  const isLeadUnsubscribed = (lead: any): boolean => {
+    const email = lead.Email || lead.email;
+    if (!email) return false;
+    return unsubscribedEmails.has(email.toLowerCase());
   };
 
   const validateForm = (): boolean => {
@@ -234,7 +259,18 @@ export default function CreateCampaignModal({
       header: true,
       complete: (results: Papa.ParseResult<any>) => {
         try {
-          const data = results.data as any[];
+          let data = results.data as any[];
+
+          // Filter out empty rows (rows where all values are empty/null/undefined)
+          data = data.filter((row) => {
+            return Object.values(row).some((value) => {
+              return (
+                value !== null &&
+                value !== undefined &&
+                String(value).trim() !== ""
+              );
+            });
+          });
 
           if (data.length > 0) {
             // Validate and normalize email column
@@ -246,14 +282,32 @@ export default function CreateCampaignModal({
             );
             setCsvColumns(columns);
             setHasValidEmailColumn(true);
-            toast.success(
-              `Loaded ${
-                normalizedData.length
-              } leads from CSV with columns: ${columns.join(", ")}`
-            );
-            // Auto-select all leads when uploaded
-            const allIndices = new Set(normalizedData.map((_, idx) => idx));
-            setSelectedLeads(allIndices);
+
+            // Check for unsubscribed leads
+            const unsubscribedCount = normalizedData.filter((lead) => {
+              const email = lead.Email || lead.email;
+              return email && unsubscribedEmails.has(email.toLowerCase());
+            }).length;
+
+            if (unsubscribedCount > 0) {
+              toast.success(
+                `Loaded ${normalizedData.length} leads. Found ${unsubscribedCount} unsubscribed lead(s) (shown as blurred).`,
+                { duration: 5000 }
+              );
+            } else {
+              toast.success(
+                `Loaded ${
+                  normalizedData.length
+                } leads from CSV with columns: ${columns.join(", ")}`
+              );
+            }
+
+            // Auto-select all leads when uploaded (excluding unsubscribed ones)
+            const selectableIndices = normalizedData
+              .map((lead, idx) => ({ lead, idx }))
+              .filter(({ lead }) => !isLeadUnsubscribed(lead))
+              .map(({ idx }) => idx);
+            setSelectedLeads(new Set(selectableIndices));
             // Clear CSV error if exists
             if (errors.csvData) setErrors({ ...errors, csvData: "" });
           } else {
@@ -562,10 +616,18 @@ export default function CreateCampaignModal({
                 {csvFile && (
                   <div className="mt-2 space-y-2">
                     <div className="flex items-center justify-between bg-gray-50 p-3 rounded-lg">
-                      <span className="text-sm text-gray-700">
-                        {csvFile.name} ({csvData.length} total,{" "}
-                        {selectedLeads.size} selected)
-                      </span>
+                      <div className="flex flex-col gap-1">
+                        <span className="text-sm text-gray-700">
+                          {csvFile.name} ({csvData.length} total,{" "}
+                          {selectedLeads.size} selected)
+                        </span>
+                        {csvData.filter(isLeadUnsubscribed).length > 0 && (
+                          <span className="text-xs text-red-600 font-medium">
+                            ⚠️ {csvData.filter(isLeadUnsubscribed).length}{" "}
+                            unsubscribed lead(s) found (cannot be selected)
+                          </span>
+                        )}
+                      </div>
                       <button
                         type="button"
                         onClick={() => {
@@ -609,10 +671,18 @@ export default function CreateCampaignModal({
                 {csvData.length > 0 && (
                   <div className="mt-4">
                     <div className="flex items-center justify-between mb-3">
-                      <label className="block text-sm font-medium text-gray-700">
-                        Leads Preview ({selectedLeads.size} of {csvData.length}{" "}
-                        selected)
-                      </label>
+                      <div className="flex flex-col gap-0.5">
+                        <label className="block text-sm font-medium text-gray-700">
+                          Leads Preview ({selectedLeads.size} of{" "}
+                          {csvData.length} selected)
+                        </label>
+                        {csvData.filter(isLeadUnsubscribed).length > 0 && (
+                          <span className="text-xs text-red-600">
+                            {csvData.filter(isLeadUnsubscribed).length}{" "}
+                            unsubscribed (shown as blurred)
+                          </span>
+                        )}
+                      </div>
                       {selectedLeads.size > 0 && (
                         <button
                           type="button"
@@ -683,13 +753,23 @@ export default function CreateCampaignModal({
                                 );
                                 const isSelected =
                                   selectedLeads.has(actualIndex);
+                                const isUnsubscribed = isLeadUnsubscribed(lead);
 
                                 return (
                                   <tr
                                     key={actualIndex}
                                     className={`hover:bg-gray-50 transition-colors ${
                                       isSelected ? "bg-gray-100" : ""
+                                    } ${
+                                      isUnsubscribed
+                                        ? "bg-red-50/50 opacity-60"
+                                        : ""
                                     }`}
+                                    title={
+                                      isUnsubscribed
+                                        ? "This lead has unsubscribed"
+                                        : ""
+                                    }
                                   >
                                     <td className="px-4 py-3">
                                       <Checkbox
@@ -698,27 +778,41 @@ export default function CreateCampaignModal({
                                           toggleLeadSelection(actualIndex)
                                         }
                                         size="md"
+                                        disabled={isUnsubscribed}
                                       />
                                     </td>
                                     {Object.entries(lead).map(
                                       ([key, value], valueIndex) => (
                                         <td
                                           key={valueIndex}
-                                          className="px-4 py-3 whitespace-nowrap text-sm text-gray-900"
+                                          className={`px-4 py-3 whitespace-nowrap text-sm ${
+                                            isUnsubscribed
+                                              ? "text-red-600 line-through blur-[0.5px]"
+                                              : "text-gray-900"
+                                          }`}
                                         >
                                           {String(value || "-")}
                                         </td>
                                       )
                                     )}
                                     <td className="px-4 py-3 whitespace-nowrap">
-                                      <button
-                                        type="button"
-                                        onClick={() => handlePreview(lead)}
-                                        className="text-[#05112b] hover:text-[#05112b]/80"
-                                        title="Preview email for this lead"
-                                      >
-                                        <Eye className="w-4 h-4" />
-                                      </button>
+                                      {isUnsubscribed ? (
+                                        <span
+                                          className="text-red-600 text-xs font-medium"
+                                          title="This lead has unsubscribed and cannot be contacted"
+                                        >
+                                          Unsubscribed
+                                        </span>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => handlePreview(lead)}
+                                          className="text-[#05112b] hover:text-[#05112b]/80"
+                                          title="Preview email for this lead"
+                                        >
+                                          <Eye className="w-4 h-4" />
+                                        </button>
+                                      )}
                                     </td>
                                   </tr>
                                 );

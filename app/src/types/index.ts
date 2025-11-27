@@ -22,6 +22,7 @@ export interface Campaign {
   csvData?: any[]; // Lead data from CSV
   isActive?: boolean; // Soft delete flag - false means archived
   processingStatus?: "pending" | "processing" | "ready" | "error"; // Webhook processing status
+  lastSentAt?: string; // Timestamp when campaign was last launched
 }
 
 export interface CampaignReply {
@@ -70,12 +71,14 @@ export interface DashboardMetrics {
   totalUnsubscribes: number;
   activeCampaigns: number;
   recentReplies: number;
+  totalOpens: number;
 }
 
 export interface CampaignPerformance {
   date: string;
   sent: number;
   replies: number;
+  opens: number;
 }
 
 export interface Lead {

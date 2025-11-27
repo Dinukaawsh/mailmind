@@ -38,6 +38,7 @@ export default function DashboardCampaignModal({
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [replies, setReplies] = useState<CampaignReply[]>([]);
   const [logs, setLogs] = useState<string[]>([]);
+  const [opensCount, setOpensCount] = useState<number>(0);
   const leadsPerPage = 10;
 
   const formattedTemplate = useMemo(() => {
@@ -52,11 +53,25 @@ export default function DashboardCampaignModal({
       setImageError(false);
       setReplies([]);
       setLogs([]);
+      setOpensCount(0);
       return;
     }
 
     // Reset pagination when campaign changes
     setCurrentPage(1);
+
+    const fetchOpensCount = async () => {
+      try {
+        const response = await fetch("/api/campaigns/tracked-emails");
+        if (response.ok) {
+          const data = await response.json();
+          setOpensCount(data[campaign.id] || 0);
+        }
+      } catch (error) {
+        console.error("Error fetching opens count:", error);
+        setOpensCount(0);
+      }
+    };
 
     const fetchPresignedUrl = async () => {
       const bodyImageUrl = campaign?.bodyImageS3Url || campaign?.bodyImage;
@@ -133,6 +148,7 @@ export default function DashboardCampaignModal({
     fetchPresignedUrl();
     fetchReplies();
     fetchLogs();
+    fetchOpensCount();
     setImageError(false);
   }, [campaign]);
 
@@ -182,6 +198,9 @@ export default function DashboardCampaignModal({
 
   const contactedCount = sentCount > 0 ? sentCount : campaign.sentCount || 0;
   const remainingLeads = Math.max(0, leadCount - contactedCount);
+
+  // Calculate open rate based on tracked emails
+  const openRate = contactedCount > 0 ? (opensCount / contactedCount) * 100 : 0;
 
   // Calculate reply rate based on actual replies from database
   const repliesCount = replies.length;
@@ -266,7 +285,7 @@ export default function DashboardCampaignModal({
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
             <div className="bg-gray-100 rounded-xl p-4 border border-gray-300">
               <div className="flex items-center justify-between mb-2">
                 <Mail className="w-5 h-5 text-[#05112b]" />
@@ -276,6 +295,21 @@ export default function DashboardCampaignModal({
                 {contactedCount}
               </p>
               <p className="text-xs text-gray-600 mt-1">Emails delivered</p>
+            </div>
+
+            <div className="bg-emerald-50 rounded-xl p-4 border border-emerald-200">
+              <div className="flex items-center justify-between mb-2">
+                <MailOpen className="w-5 h-5 text-emerald-600" />
+                <span className="text-xs text-emerald-600 font-medium">
+                  OPENS
+                </span>
+              </div>
+              <p className="text-2xl font-bold text-emerald-900">
+                {openRate.toFixed(1)}%
+              </p>
+              <p className="text-xs text-emerald-600 mt-1">
+                {opensCount} opens
+              </p>
             </div>
 
             <div className="bg-orange-50 rounded-xl p-4 border border-orange-200">

@@ -62,8 +62,14 @@ export default function Dashboard() {
   >([]);
   const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
   const [campaignStats, setCampaignStats] = useState<
-    Record<string, { sentCount: number; repliesCount: number }>
+    Record<
+      string,
+      { sentCount: number; repliesCount: number; opensCount: number }
+    >
   >({});
+  const [launchedCampaigns, setLaunchedCampaigns] = useState<Set<string>>(
+    new Set()
+  );
 
   useEffect(() => {
     loadData();
@@ -85,9 +91,22 @@ export default function Dashboard() {
       const activeCampaigns = campaignsData.filter((c) => c.isActive !== false);
       setCampaigns(activeCampaigns);
 
-      // Fetch stats (sent and replies) for each campaign
-      const stats: Record<string, { sentCount: number; repliesCount: number }> =
-        {};
+      // Fetch stats (sent, replies, and opens) for each campaign
+      const stats: Record<
+        string,
+        { sentCount: number; repliesCount: number; opensCount: number }
+      > = {};
+
+      // Fetch tracked emails counts once
+      const trackedEmailsResponse = await fetch(
+        "/api/campaigns/tracked-emails"
+      );
+      const trackedEmailsCounts: Record<string, number> =
+        trackedEmailsResponse.ok ? await trackedEmailsResponse.json() : {};
+
+      // Track which campaigns have been launched (have historical logs)
+      const launched = new Set<string>();
+
       await Promise.all(
         activeCampaigns.map(async (campaign) => {
           try {
@@ -99,6 +118,10 @@ export default function Dashboard() {
             if (logsResponse.ok) {
               const logsData = await logsResponse.json();
               const logs = logsData.logs || [];
+              // If campaign has logs, mark it as launched
+              if (logs.length > 0) {
+                launched.add(campaign.id);
+              }
               sentCount = logs.filter((log: string) => {
                 if (log.includes("✅") || log.includes("📧")) return false;
                 try {
@@ -123,6 +146,7 @@ export default function Dashboard() {
             stats[campaign.id] = {
               sentCount: sentCount > 0 ? sentCount : campaign.sentCount || 0,
               repliesCount,
+              opensCount: trackedEmailsCounts[campaign.id] || 0,
             };
           } catch (error) {
             console.error(
@@ -132,11 +156,13 @@ export default function Dashboard() {
             stats[campaign.id] = {
               sentCount: campaign.sentCount || 0,
               repliesCount: 0,
+              opensCount: 0,
             };
           }
         })
       );
       setCampaignStats(stats);
+      setLaunchedCampaigns(launched);
 
       // Generate performance data from actual campaigns
       // Group campaigns by date and aggregate metrics
@@ -145,6 +171,7 @@ export default function Dashboard() {
         {
           sent: number;
           replies: number;
+          opens: number;
         }
       >();
 
@@ -159,6 +186,7 @@ export default function Dashboard() {
         performanceMap.set(dateKey, {
           sent: 0,
           replies: 0,
+          opens: 0,
         });
       }
 
@@ -176,6 +204,8 @@ export default function Dashboard() {
           existing.sent += stats[campaign.id]?.sentCount || 0;
           // Use actual replies count from stats (replies collection)
           existing.replies += stats[campaign.id]?.repliesCount || 0;
+          // Use actual opens count from stats (tracked emails)
+          existing.opens += stats[campaign.id]?.opensCount || 0;
         }
       });
 
@@ -251,7 +281,10 @@ export default function Dashboard() {
     );
   }
 
-  const getStatusIcon = (status: string) => {
+  const getStatusIcon = (status: string, isLaunched: boolean = false) => {
+    if (isLaunched) {
+      return <CheckCircle className="w-5 h-5 text-purple-500" />;
+    }
     switch (status) {
       case "active":
         return <PlayCircle className="w-5 h-5 text-green-500" />;
@@ -264,7 +297,10 @@ export default function Dashboard() {
     }
   };
 
-  const getStatusBadgeClass = (status: string) => {
+  const getStatusBadgeClass = (status: string, isLaunched: boolean = false) => {
+    if (isLaunched) {
+      return "bg-purple-100 text-purple-800";
+    }
     switch (status) {
       case "active":
         return "bg-green-100 text-green-800";
@@ -323,6 +359,13 @@ export default function Dashboard() {
         </div>
         <div className="transform transition-all hover:scale-105">
           <MetricCard
+            title="Total Opens"
+            value={metrics?.totalOpens || 0}
+            icon={<MailOpen className="w-8 h-8" />}
+          />
+        </div>
+        <div className="transform transition-all hover:scale-105">
+          <MetricCard
             title="Unsubscribes"
             value={metrics?.totalUnsubscribes || 0}
             icon={<UserX className="w-8 h-8" />}
@@ -351,7 +394,7 @@ export default function Dashboard() {
             Active Campaigns
           </h2>
           <span className="px-3 py-1 text-sm font-medium text-[#05112b] bg-gray-200 rounded-full">
-            {campaigns.filter((c) => c.status === "active").length} Active
+            {campaigns.filter((c) => c.isActive === true).length} Active
           </span>
         </div>
 
@@ -365,68 +408,91 @@ export default function Dashboard() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {campaigns.slice(0, 6).map((campaign) => (
-              <div
-                key={campaign.id}
-                onClick={() => setSelectedCampaign(campaign)}
-                className="group relative bg-gradient-to-br from-white to-gray-50 rounded-lg border-2 border-gray-200 p-5 cursor-pointer transition-all duration-300 hover:border-gray-400 hover:shadow-lg hover:-translate-y-1"
-              >
-                {/* Status Badge */}
-                <div className="absolute top-3 right-3">
-                  {getStatusIcon(campaign.status)}
-                </div>
-
-                {/* Campaign Info */}
-                <div className="mb-4">
-                  <h3 className="text-lg font-semibold text-gray-900 mb-1 pr-8 truncate group-hover:text-[#05112b] transition-colors">
-                    {campaign.name}
-                  </h3>
-                  <span
-                    className={`inline-block px-2 py-1 text-xs font-medium rounded ${getStatusBadgeClass(
-                      campaign.status
-                    )}`}
-                  >
-                    {campaign.status.toUpperCase()}
-                  </span>
-                </div>
-
-                {/* Stats Grid */}
-                <div className="grid grid-cols-2 gap-3 mb-4">
-                  <div className="bg-white rounded-lg p-3 border border-gray-100">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-gray-500">Sent</span>
-                      <Mail className="w-3 h-3 text-blue-500" />
-                    </div>
-                    <p className="text-lg font-bold text-gray-900 mt-1">
-                      {campaignStats[campaign.id]?.sentCount || 0}
-                    </p>
+            {campaigns.slice(0, 6).map((campaign) => {
+              const isLaunched = launchedCampaigns.has(campaign.id);
+              return (
+                <div
+                  key={campaign.id}
+                  onClick={() => setSelectedCampaign(campaign)}
+                  className="group relative bg-gradient-to-br from-white to-gray-50 rounded-lg border-2 border-gray-200 p-5 cursor-pointer transition-all duration-300 hover:border-gray-400 hover:shadow-lg hover:-translate-y-1"
+                >
+                  {/* Status Badge */}
+                  <div className="absolute top-3 right-3">
+                    {getStatusIcon(campaign.status, isLaunched)}
                   </div>
-                  <div className="bg-white rounded-lg p-3 border border-gray-100">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-gray-500">Replies</span>
-                      <MessageSquare className="w-3 h-3 text-orange-500" />
+
+                  {/* Campaign Info */}
+                  <div className="mb-4">
+                    <h3 className="text-lg font-semibold text-gray-900 mb-1 pr-8 truncate group-hover:text-[#05112b] transition-colors">
+                      {campaign.name}
+                    </h3>
+                    <span
+                      className={`inline-block px-2 py-1 text-xs font-medium rounded ${getStatusBadgeClass(
+                        campaign.status,
+                        isLaunched
+                      )}`}
+                    >
+                      {isLaunched ? "LAUNCHED" : campaign.status.toUpperCase()}
+                    </span>
+                  </div>
+
+                  {/* Stats Grid */}
+                  <div className="grid grid-cols-3 gap-2 mb-4">
+                    <div className="bg-white rounded-lg p-3 border border-gray-100">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-gray-500">Sent</span>
+                        <Mail className="w-3 h-3 text-blue-500" />
+                      </div>
+                      <p className="text-lg font-bold text-gray-900 mt-1">
+                        {campaignStats[campaign.id]?.sentCount || 0}
+                      </p>
                     </div>
-                    <p className="text-lg font-bold text-gray-900 mt-1">
-                      {campaignStats[campaign.id]?.repliesCount || 0}
-                    </p>
+                    <div className="bg-white rounded-lg p-3 border border-gray-100">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-gray-500">Opens</span>
+                        <MailOpen className="w-3 h-3 text-emerald-500" />
+                      </div>
+                      <p className="text-lg font-bold text-emerald-600 mt-1">
+                        {campaignStats[campaign.id]?.opensCount || 0}
+                      </p>
+                    </div>
+                    <div className="bg-white rounded-lg p-3 border border-gray-100">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-gray-500">Replies</span>
+                        <MessageSquare className="w-3 h-3 text-orange-500" />
+                      </div>
+                      <p className="text-lg font-bold text-gray-900 mt-1">
+                        {campaignStats[campaign.id]?.repliesCount || 0}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Date */}
+                  <div className="flex flex-col gap-1 mb-2">
+                    <div className="flex items-center text-xs text-gray-500">
+                      <Calendar className="w-3 h-3 mr-1" />
+                      Created:{" "}
+                      {new Date(campaign.createdAt).toLocaleDateString()}
+                    </div>
+                    {campaign.lastSentAt && (
+                      <div className="flex items-center text-xs text-purple-600 font-medium">
+                        <PlayCircle className="w-3 h-3 mr-1" />
+                        Launched:{" "}
+                        {new Date(campaign.lastSentAt).toLocaleDateString()}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* View Details Button */}
+                  <div className="flex items-center justify-between pt-3 border-t border-gray-200">
+                    <span className="text-xs text-gray-400">
+                      Click for details
+                    </span>
+                    <ArrowUpRight className="w-4 h-4 text-gray-400 group-hover:text-[#05112b] transition-colors" />
                   </div>
                 </div>
-
-                {/* Date */}
-                <div className="flex items-center text-xs text-gray-500 mb-2">
-                  <Calendar className="w-3 h-3 mr-1" />
-                  {new Date(campaign.createdAt).toLocaleDateString()}
-                </div>
-
-                {/* View Details Button */}
-                <div className="flex items-center justify-between pt-3 border-t border-gray-200">
-                  <span className="text-xs text-gray-400">
-                    Click for details
-                  </span>
-                  <ArrowUpRight className="w-4 h-4 text-gray-400 group-hover:text-[#05112b] transition-colors" />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -491,6 +557,7 @@ export default function Dashboard() {
                 </p>
                 <p className="text-gray-300">
                   • <strong>Sent</strong>: Actual emails sent from webhook logs
+                  <br />• <strong>Opens</strong>: Tracked email opens
                   <br />• <strong>Replies</strong>: Actual replies from database
                   {performance.every((p) => p.replies === 0) && (
                     <>
@@ -527,6 +594,14 @@ export default function Dashboard() {
                 strokeWidth={2}
                 name="Sent"
                 dot={{ fill: "#3b82f6", r: 4 }}
+              />
+              <Line
+                type="monotone"
+                dataKey="opens"
+                stroke="#10b981"
+                strokeWidth={2}
+                name="Opens"
+                dot={{ fill: "#10b981", r: 4 }}
               />
               <Line
                 type="monotone"

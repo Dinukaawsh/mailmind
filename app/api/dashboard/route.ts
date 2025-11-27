@@ -68,6 +68,13 @@ export async function GET() {
     const unsubscribersCollection = db.collection("unsubscribeLogs");
     const unsubscribers = await unsubscribersCollection.find({}).toArray();
 
+    // Fetch tracked emails (opens)
+    const trackedEmailsCollection = db.collection("trackedEmails");
+    const trackedEmails = await trackedEmailsCollection.find({}).toArray();
+
+    // Calculate total opens
+    const totalOpens = trackedEmails.length;
+
     // Calculate metrics (only for active campaigns)
     const totalCampaigns = campaigns.length;
     const activeCampaigns = campaigns.filter(
@@ -122,12 +129,15 @@ export async function GET() {
       totalUnsubscribes,
       activeCampaigns,
       recentReplies,
+      totalOpens,
     };
 
     // Fetch recent activity (only for active campaigns)
     // 1. Recently created campaigns (last 10, sorted by createdAt desc)
     const recentCampaigns = await campaignsCollection
-      .find({ $or: [{ isActive: { $ne: false } }, { isActive: { $exists: false } }] })
+      .find({
+        $or: [{ isActive: { $ne: false } }, { isActive: { $exists: false } }],
+      })
       .sort({ createdAt: -1 })
       .limit(10)
       .toArray();
@@ -136,7 +146,7 @@ export async function GET() {
     const recentSentCampaigns = await campaignsCollection
       .find({
         lastSentAt: { $exists: true },
-        $or: [{ isActive: { $ne: false } }, { isActive: { $exists: false } }]
+        $or: [{ isActive: { $ne: false } }, { isActive: { $exists: false } }],
       })
       .sort({ lastSentAt: -1 })
       .limit(10)
