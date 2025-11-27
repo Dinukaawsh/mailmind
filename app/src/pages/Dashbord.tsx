@@ -67,9 +67,6 @@ export default function Dashboard() {
       { sentCount: number; repliesCount: number; opensCount: number }
     >
   >({});
-  const [launchedCampaigns, setLaunchedCampaigns] = useState<Set<string>>(
-    new Set()
-  );
 
   useEffect(() => {
     loadData();
@@ -104,9 +101,6 @@ export default function Dashboard() {
       const trackedEmailsCounts: Record<string, number> =
         trackedEmailsResponse.ok ? await trackedEmailsResponse.json() : {};
 
-      // Track which campaigns have been launched (have historical logs)
-      const launched = new Set<string>();
-
       await Promise.all(
         activeCampaigns.map(async (campaign) => {
           try {
@@ -118,10 +112,6 @@ export default function Dashboard() {
             if (logsResponse.ok) {
               const logsData = await logsResponse.json();
               const logs = logsData.logs || [];
-              // If campaign has logs, mark it as launched
-              if (logs.length > 0) {
-                launched.add(campaign.id);
-              }
               sentCount = logs.filter((log: string) => {
                 if (log.includes("✅") || log.includes("📧")) return false;
                 try {
@@ -162,7 +152,6 @@ export default function Dashboard() {
         })
       );
       setCampaignStats(stats);
-      setLaunchedCampaigns(launched);
 
       // Generate performance data from actual campaigns
       // Group campaigns by date and aggregate metrics
@@ -281,13 +270,10 @@ export default function Dashboard() {
     );
   }
 
-  const getStatusIcon = (status: string, isLaunched: boolean = false) => {
-    if (isLaunched) {
-      return <CheckCircle className="w-5 h-5 text-purple-500" />;
-    }
+  const getStatusIcon = (status: string) => {
     switch (status) {
-      case "active":
-        return <PlayCircle className="w-5 h-5 text-green-500" />;
+      case "launched":
+        return <PlayCircle className="w-5 h-5 text-purple-500" />;
       case "paused":
         return <PauseCircle className="w-5 h-5 text-yellow-500" />;
       case "completed":
@@ -297,13 +283,10 @@ export default function Dashboard() {
     }
   };
 
-  const getStatusBadgeClass = (status: string, isLaunched: boolean = false) => {
-    if (isLaunched) {
-      return "bg-purple-100 text-purple-800";
-    }
+  const getStatusBadgeClass = (status: string) => {
     switch (status) {
-      case "active":
-        return "bg-green-100 text-green-800";
+      case "launched":
+        return "bg-purple-100 text-purple-800";
       case "paused":
         return "bg-yellow-100 text-yellow-800";
       case "completed":
@@ -409,7 +392,6 @@ export default function Dashboard() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {campaigns.slice(0, 6).map((campaign) => {
-              const isLaunched = launchedCampaigns.has(campaign.id);
               return (
                 <div
                   key={campaign.id}
@@ -418,7 +400,7 @@ export default function Dashboard() {
                 >
                   {/* Status Badge */}
                   <div className="absolute top-3 right-3">
-                    {getStatusIcon(campaign.status, isLaunched)}
+                    {getStatusIcon(campaign.status)}
                   </div>
 
                   {/* Campaign Info */}
@@ -428,11 +410,10 @@ export default function Dashboard() {
                     </h3>
                     <span
                       className={`inline-block px-2 py-1 text-xs font-medium rounded ${getStatusBadgeClass(
-                        campaign.status,
-                        isLaunched
+                        campaign.status
                       )}`}
                     >
-                      {isLaunched ? "LAUNCHED" : campaign.status.toUpperCase()}
+                      {campaign.status.toUpperCase()}
                     </span>
                   </div>
 
