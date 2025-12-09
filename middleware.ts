@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 const JWT_SECRET = process.env.JWT_SECRET || "your-secret-key-change-this";
+const CRM_API_KEY = process.env.CRM_API_KEY;
 
 // Define public routes that don't require authentication
 const publicRoutes = ["/login", "/api/auth/login", "/api/auth/create-user"];
@@ -30,6 +31,13 @@ function verifyJWT(token: string, secret: string): boolean {
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Check for API Key authentication (for CRM and external integrations)
+  const apiKey = request.headers.get("X-API-Key");
+  if (apiKey && CRM_API_KEY && apiKey === CRM_API_KEY) {
+    console.log("✅ Valid API Key, allowing access to:", pathname);
+    return NextResponse.next();
+  }
 
   // Allow public routes
   if (publicRoutes.some((route) => pathname.startsWith(route))) {
