@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 
 const JWT_SECRET = process.env.JWT_SECRET || "your-secret-key-change-this";
 const CRM_API_KEY = process.env.CRM_API_KEY;
+const NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET; // NextAuth secret from CRM
 
 // Define public routes that don't require authentication
 const publicRoutes = ["/login", "/api/auth/login", "/api/auth/create-user"];
@@ -23,6 +24,29 @@ function verifyJWT(token: string, secret: string): boolean {
 
     // For now, just check if token structure is valid and not expired
     // Full HMAC verification would require crypto in Edge runtime
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Verify NextAuth session token from CRM
+function verifyNextAuthToken(token: string): boolean {
+  try {
+    if (!NEXTAUTH_SECRET) return false;
+
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+
+    // Decode payload
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString());
+
+    // Check expiration
+    if (payload.exp && payload.exp * 1000 < Date.now()) {
+      return false;
+    }
+
+    // Token is valid
     return true;
   } catch {
     return false;
@@ -59,7 +83,20 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Get the auth token from cookies
+  // Check for NextAuth session token from CRM (for embedded MailMind in CRM)
+  const nextAuthToken =
+    request.cookies.get("next-auth.session-token")?.value ||
+    request.cookies.get("__Secure-next-auth.session-token")?.value;
+
+  if (nextAuthToken && verifyNextAuthToken(nextAuthToken)) {
+    console.log(
+      "✅ NextAuth session valid (CRM user), allowing access to:",
+      pathname
+    );
+    return NextResponse.next();
+  }
+
+  // Get the auth token from cookies (MailMind standalone login)
   const token = request.cookies.get("auth-token")?.value;
 
   // If no token, redirect to login

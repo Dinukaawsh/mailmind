@@ -3,13 +3,6 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
   async headers() {
-    // Allow multiple origins: MailMind frontend and CRM domains
-    const crmOrigins = process.env.CRM_ORIGIN_URLS
-      ? process.env.CRM_ORIGIN_URLS.split(",").map((url) => url.trim())
-      : ["http://localhost:3000"];
-
-    const allowedOrigins = [...crmOrigins].filter(Boolean);
-
     return [
       {
         // Apply CORS headers to all API routes
@@ -17,7 +10,7 @@ const nextConfig: NextConfig = {
         headers: [
           {
             key: "Access-Control-Allow-Origin",
-            value: allowedOrigins.join(", "),
+            value: "*", // Allow all origins in production (or use specific domain)
           },
           {
             key: "Access-Control-Allow-Methods",
