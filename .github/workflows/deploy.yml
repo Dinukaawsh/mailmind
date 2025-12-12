@@ -33,6 +33,7 @@ jobs:
           JWT_SECRET=${{ secrets.JWT_SECRET }}
           CRM_API_KEY=${{ secrets.CRM_API_KEY }}
           CRM_ORIGIN_URLS=${{ secrets.CRM_ORIGIN_URLS }}
+          NEXTAUTH_SECRET=${{ secrets.NEXTAUTH_SECRET }}
           EOL
 
       - name: Stop and remove existing containers
