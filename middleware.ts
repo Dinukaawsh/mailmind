@@ -57,7 +57,10 @@ export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Check for API Key authentication (for CRM and external integrations)
-  const apiKey = request.headers.get("X-API-Key");
+  const apiKey =
+    request.headers.get("X-API-Key") ||
+    request.headers.get("x-api-key") ||
+    request.headers.get("X-Api-Key");
   if (apiKey && CRM_API_KEY && apiKey === CRM_API_KEY) {
     console.log("✅ Valid API Key, allowing access to:", pathname);
     return NextResponse.next();
