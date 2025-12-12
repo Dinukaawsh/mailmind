@@ -31,6 +31,9 @@ jobs:
           CONTAINER_NAME=${{ secrets.CONTAINER_NAME }}
           NEXT_PUBLIC_GMAIL_SETUP_WEBHOOK=${{ secrets.NEXT_PUBLIC_GMAIL_SETUP_WEBHOOK }}
           JWT_SECRET=${{ secrets.JWT_SECRET }}
+          CRM_API_KEY=${{ secrets.CRM_API_KEY }}
+          CRM_ORIGIN_URLS=${{ secrets.CRM_ORIGIN_URLS }}
+          NEXTAUTH_SECRET=${{ secrets.NEXTAUTH_SECRET }}
           EOL
 
       - name: Stop and remove existing containers
