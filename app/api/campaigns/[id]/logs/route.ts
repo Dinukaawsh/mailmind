@@ -33,6 +33,23 @@ async function getMongoClient() {
   return client;
 }
 
+// Deduplicate logs array while preserving order
+function deduplicateLogs(logs: string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+
+  for (const log of logs) {
+    // Normalize log for comparison (trim whitespace)
+    const normalized = log.trim();
+    if (normalized && !seen.has(normalized)) {
+      seen.add(normalized);
+      unique.push(log); // Keep original log (with original formatting)
+    }
+  }
+
+  return unique;
+}
+
 // Save logs to MongoDB
 async function saveLogsToDatabase(
   campaignId: string,
@@ -50,21 +67,21 @@ async function saveLogsToDatabase(
     const db = mongoClient.db(process.env.MONGODB_DATABASE || "mailmind");
     const collection = db.collection("campaignLogs");
 
+    // Deduplicate logs before saving to prevent duplicates
+    const uniqueLogs = deduplicateLogs(logs);
+
     // Upsert: Update existing or create new document
     // First, try to get existing document
     const existing = await collection.findOne({ campaignId: campaignId });
 
     if (existing) {
-      // Update existing: replace logs array and update status
-      // Merge existing logs with new logs to avoid duplicates
-      const existingLogs = existing.logs || [];
-      const allLogs = [...existingLogs, ...logs];
-
+      // Update existing: replace logs array completely (logs parameter already contains all logs)
+      // Since we're passing all logs from logsStore, we should replace, not merge
       await collection.updateOne(
         { campaignId: campaignId },
         {
           $set: {
-            logs: allLogs,
+            logs: uniqueLogs, // Replace with deduplicated logs
             isComplete: isComplete,
             completionMessage: completionMessage || null,
             lastUpdated: new Date(),
@@ -75,7 +92,7 @@ async function saveLogsToDatabase(
       // Create new document
       await collection.insertOne({
         campaignId: campaignId,
-        logs: logs,
+        logs: uniqueLogs, // Save deduplicated logs
         isComplete: isComplete,
         completionMessage: completionMessage || null,
         lastUpdated: new Date(),
@@ -212,9 +229,23 @@ export async function POST(
       };
     }
 
-    // Append new logs (if any)
+    // Append new logs (if any) - deduplicate to prevent duplicates during streaming
     if (logMessages.length > 0) {
-      logsStore[id].logs.push(...logMessages);
+      const existingLogsSet = new Set(
+        logsStore[id].logs.map((log) => log.trim())
+      );
+      const newUniqueLogs = logMessages.filter((log) => {
+        const normalized = log.trim();
+        if (normalized && !existingLogsSet.has(normalized)) {
+          existingLogsSet.add(normalized);
+          return true;
+        }
+        return false;
+      });
+
+      if (newUniqueLogs.length > 0) {
+        logsStore[id].logs.push(...newUniqueLogs);
+      }
     }
 
     // Update completion status
@@ -223,8 +254,14 @@ export async function POST(
       if (completionMessage) {
         logsStore[id].completionMessage = completionMessage;
         // Add completion message as the last log entry if not already added
-        const lastLog = logsStore[id].logs[logsStore[id].logs.length - 1];
-        if (lastLog !== completionMessage) {
+        const existingLogsSet = new Set(
+          logsStore[id].logs.map((log) => log.trim())
+        );
+        const normalizedCompletion = completionMessage.trim();
+        if (
+          normalizedCompletion &&
+          !existingLogsSet.has(normalizedCompletion)
+        ) {
           logsStore[id].logs.push(completionMessage);
         }
       } else if (logMessages.length > 0) {
@@ -232,8 +269,14 @@ export async function POST(
         logsStore[id].completionMessage = logMessages[logMessages.length - 1];
       } else {
         // Fallback completion message if none provided
-        logsStore[id].completionMessage = "Campaign processing completed";
-        logsStore[id].logs.push("Campaign processing completed");
+        const fallbackMessage = "Campaign processing completed";
+        logsStore[id].completionMessage = fallbackMessage;
+        const existingLogsSet = new Set(
+          logsStore[id].logs.map((log) => log.trim())
+        );
+        if (!existingLogsSet.has(fallbackMessage.trim())) {
+          logsStore[id].logs.push(fallbackMessage);
+        }
       }
     }
 
