@@ -6,7 +6,12 @@ const CRM_API_KEY = process.env.CRM_API_KEY;
 const NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET; // NextAuth secret from CRM
 
 // Define public routes that don't require authentication
-const publicRoutes = ["/login", "/api/auth/login", "/api/auth/create-user"];
+const publicRoutes = [
+  "/login",
+  "/api/auth/login",
+  "/api/auth/create-user",
+  "/api/auth/logout", // Allow logout even with expired tokens
+];
 
 // Simple JWT verification for Edge runtime
 function verifyJWT(token: string, secret: string): boolean {
@@ -102,9 +107,22 @@ export function middleware(request: NextRequest) {
   // Get the auth token from cookies (MailMind standalone login)
   const token = request.cookies.get("auth-token")?.value;
 
-  // If no token, redirect to login
+  // Check if this is an API route
+  const isApiRoute = pathname.startsWith("/api/");
+
+  // If no token
   if (!token) {
-    console.log("❌ No auth token found, redirecting to login");
+    console.log("❌ No auth token found");
+
+    // For API routes, return 401 JSON response
+    if (isApiRoute) {
+      return NextResponse.json(
+        { error: "Unauthorized", message: "Authentication required" },
+        { status: 401 }
+      );
+    }
+
+    // For page routes, redirect to login
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("redirect", pathname);
     return NextResponse.redirect(loginUrl);
@@ -120,7 +138,27 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   } catch (error) {
     console.log("❌ Token verification failed:", error);
-    // Token is invalid, redirect to login
+
+    // For API routes, return 401 JSON response and clear invalid token
+    if (isApiRoute) {
+      const response = NextResponse.json(
+        { error: "Unauthorized", message: "Token expired or invalid" },
+        { status: 401 }
+      );
+
+      // Clear the invalid token
+      response.cookies.set("auth-token", "", {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        maxAge: 0,
+        path: "/",
+      });
+
+      return response;
+    }
+
+    // For page routes, redirect to login
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("redirect", pathname);
     const response = NextResponse.redirect(loginUrl);

@@ -461,9 +461,27 @@ export default function CreateCampaignModal({
       body: formData,
     });
 
+    // Handle 401 Unauthorized - token expired or invalid
+    if (response.status === 401) {
+      if (typeof window !== "undefined") {
+        window.location.href =
+          "/login?redirect=" + encodeURIComponent(window.location.pathname);
+      }
+      const errorData = await response
+        .json()
+        .catch(() => ({ error: "Unauthorized" }));
+      throw new Error(
+        errorData.message || "Session expired. Please login again."
+      );
+    }
+
     if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.message || "Failed to upload file to S3");
+      const error = await response
+        .json()
+        .catch(() => ({ error: "Failed to upload file" }));
+      throw new Error(
+        error.message || error.error || "Failed to upload file to S3"
+      );
     }
 
     const data = await response.json();

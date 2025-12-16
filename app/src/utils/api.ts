@@ -71,8 +71,31 @@ export async function fetchWithError<T>(
 
   const response = await fetch(url, fetchOptions);
 
+  // Handle 401 Unauthorized - token expired or invalid
+  if (response.status === 401) {
+    // Clear any stale auth state and redirect to login
+    if (typeof window !== "undefined") {
+      // Clear auth token cookie by setting it to empty (handled by middleware, but ensure client-side redirect)
+      window.location.href =
+        "/login?redirect=" + encodeURIComponent(window.location.pathname);
+    }
+    const errorData = await response
+      .json()
+      .catch(() => ({ error: "Unauthorized" }));
+    throw new Error(
+      errorData.message || "Session expired. Please login again."
+    );
+  }
+
   if (!response.ok) {
-    throw new Error(`API Error: ${response.statusText}`);
+    const errorData = await response
+      .json()
+      .catch(() => ({ error: response.statusText }));
+    throw new Error(
+      errorData.message ||
+        errorData.error ||
+        `API Error: ${response.statusText}`
+    );
   }
 
   return response.json();
