@@ -1,14 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import {
-  X,
-  Upload,
-  Image as ImageIcon,
-  Eye,
-  Search,
-  Trash2,
-} from "lucide-react";
+import { X, Upload, Eye, Search, Trash2 } from "lucide-react";
 import { Campaign, Domain, Unsubscriber } from "../types";
 import Papa from "papaparse";
 import toast from "react-hot-toast";
@@ -82,13 +75,9 @@ export default function EditCampaignModal({
     subject: "",
     template: "",
   });
-  // Initialize with S3 URL if available, otherwise fallback to bodyImage (for backward compatibility)
-  const [bodyImage, setBodyImage] = useState<string>(
-    campaign.bodyImageS3Url || campaign.bodyImage || ""
-  );
+  // Image upload/preview removed – keep minimal state for backward compatibility if needed
+  const [bodyImage, setBodyImage] = useState<string>("");
   const [bodyImageFile, setBodyImageFile] = useState<File | null>(null);
-  const [imageError, setImageError] = useState<boolean>(false);
-  const [presignedImageUrl, setPresignedImageUrl] = useState<string>("");
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [csvData, setCsvData] = useState<any[]>(campaign.csvData || []);
   const [csvColumns, setCsvColumns] = useState<string[]>([]);
@@ -143,10 +132,9 @@ export default function EditCampaignModal({
         subject: "",
         template: "",
       });
-      // Reset image state from campaign (will be empty if deleted)
-      setBodyImage(campaign.bodyImageS3Url || campaign.bodyImage || "");
+      // Reset image state (image upload is disabled in UI)
+      setBodyImage("");
       setBodyImageFile(null);
-      setImageError(false);
       setCsvData(campaign.csvData || []);
       setCsvFile(null);
       setSelectedLeads(new Set());
@@ -164,77 +152,7 @@ export default function EditCampaignModal({
     }
   }, [csvData]);
 
-  // Fetch presigned URL for S3 images
-  useEffect(() => {
-    const fetchPresignedUrl = async () => {
-      if (!bodyImage) {
-        setPresignedImageUrl("");
-        return;
-      }
-
-      // If it's a base64 image, use it directly
-      if (bodyImage.startsWith("data:")) {
-        setPresignedImageUrl(bodyImage);
-        return;
-      }
-
-      // If it's an S3 URL, get presigned URL
-      if (bodyImage.includes("amazonaws.com")) {
-        try {
-          const response = await fetch("/api/s3-presigned-url", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ s3Url: bodyImage }),
-          });
-
-          if (response.ok) {
-            const data = await response.json();
-            setPresignedImageUrl(data.url);
-          } else {
-            console.error("Failed to get presigned URL");
-            setPresignedImageUrl(bodyImage); // Fallback to original URL
-          }
-        } catch (error) {
-          console.error("Error fetching presigned URL:", error);
-          setPresignedImageUrl(bodyImage); // Fallback to original URL
-        }
-      } else {
-        // Regular URL (not S3), use directly
-        setPresignedImageUrl(bodyImage);
-      }
-    };
-
-    fetchPresignedUrl();
-    setImageError(false);
-  }, [bodyImage]);
-
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please upload an image file");
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("Image size must be less than 5MB");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setBodyImage(reader.result as string);
-      setBodyImageFile(file);
-      toast.success("Image uploaded successfully");
-    };
-    reader.onerror = () => {
-      toast.error("Failed to read image file");
-    };
-    reader.readAsDataURL(file);
-  };
+  // Image upload/preview logic removed – image handling disabled in edit UI
 
   const findAndNormalizeEmailColumn = (data: any[]): any[] => {
     if (data.length === 0) return data;
@@ -430,13 +348,21 @@ export default function EditCampaignModal({
 
     // Handle 401 Unauthorized - token expired or invalid
     if (response.status === 401) {
-      if (typeof window !== "undefined") {
-        window.location.href =
-          "/login?redirect=" + encodeURIComponent(window.location.pathname);
-      }
       const errorData = await response
         .json()
         .catch(() => ({ error: "Unauthorized" }));
+      toast.error(
+        errorData.message ||
+          "Your session has expired. Redirecting to login in 3 seconds...",
+        { duration: 3000 }
+      );
+      // Redirect after 3 seconds to give user time to see the message
+      setTimeout(() => {
+        if (typeof window !== "undefined") {
+          window.location.href =
+            "/login?redirect=" + encodeURIComponent(window.location.pathname);
+        }
+      }, 3000);
       throw new Error(
         errorData.message || "Session expired. Please login again."
       );
@@ -511,22 +437,6 @@ export default function EditCampaignModal({
     try {
       setLoading(true);
 
-      // Handle image: if bodyImage is empty (user deleted it), set to empty string
-      // Otherwise, if new image uploaded, upload it; if not, keep existing
-      let bodyImageUrl = "";
-      if (bodyImageFile) {
-        // New image uploaded
-        toast.loading("Uploading image to S3...", { id: "upload-image" });
-        bodyImageUrl = await uploadFileToS3(bodyImageFile, "image");
-        toast.success("Image uploaded successfully", { id: "upload-image" });
-      } else if (bodyImage) {
-        // Image still exists (not deleted), use existing
-        bodyImageUrl = bodyImage;
-      } else {
-        // Image was deleted (bodyImage is empty), explicitly set to empty string
-        bodyImageUrl = "";
-      }
-
       // Upload CSV file to S3 if a new CSV was uploaded
       let csvFileUrl = campaign.csvFileS3Url || "";
       if (csvFile) {
@@ -540,8 +450,8 @@ export default function EditCampaignModal({
 
       await onUpdate(campaign.id, {
         ...formData,
-        bodyImage: bodyImageUrl,
-        bodyImageS3Url: bodyImageUrl,
+        bodyImage: "",
+        bodyImageS3Url: "",
         csvFileS3Url: csvFileUrl,
         csvData: normalizedCsvData,
       });
@@ -672,66 +582,7 @@ export default function EditCampaignModal({
                 helperText="Supports Markdown (bold, underline, lists, links) and CSV placeholders."
                 required
               />
-              {/* Body Image Upload */}
-              <div className="mt-4">
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Email Body Image (Optional)
-                </label>
-                {bodyImage ? (
-                  <div className="relative border border-gray-300 rounded-lg p-4 bg-gray-50">
-                    {imageError ? (
-                      <div className="text-center py-8 text-gray-500">
-                        <p className="text-sm">Failed to load image</p>
-                        <p className="text-xs mt-1">
-                          URL: {bodyImage.substring(0, 50)}...
-                        </p>
-                      </div>
-                    ) : presignedImageUrl ? (
-                      <img
-                        src={presignedImageUrl}
-                        alt="Body preview"
-                        className="max-h-48 mx-auto rounded"
-                        onError={() => setImageError(true)}
-                        onLoad={() => setImageError(false)}
-                      />
-                    ) : (
-                      <div className="text-center py-8 text-gray-400">
-                        <p className="text-sm">Loading image...</p>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBodyImage("");
-                        setBodyImageFile(null);
-                        setImageError(false);
-                        setPresignedImageUrl("");
-                      }}
-                      className="absolute top-2 right-2 text-red-600 hover:text-red-800"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex justify-center px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-lg hover:border-[#beb7c9] transition-colors">
-                    <div className="space-y-1 text-center">
-                      <ImageIcon className="mx-auto h-8 w-8 text-gray-400" />
-                      <div className="flex text-sm text-gray-600">
-                        <label className="relative cursor-pointer bg-white rounded-md font-medium text-[#05112b] hover:text-[#05112b]/80">
-                          <span>Upload image</span>
-                          <input
-                            type="file"
-                            className="sr-only"
-                            accept="image/*"
-                            onChange={handleImageUpload}
-                          />
-                        </label>
-                      </div>
-                      <p className="text-xs text-gray-500">Max 5MB</p>
-                    </div>
-                  </div>
-                )}
-              </div>
+              {/* Image upload for campaign emails has been disabled intentionally */}
             </div>
 
             {/* Follow-up Template */}
@@ -1028,8 +879,7 @@ export default function EditCampaignModal({
                                           onPreview(
                                             lead,
                                             formData.template,
-                                            formData.subject,
-                                            bodyImage
+                                            formData.subject
                                           )
                                         }
                                         className="p-2 text-[#05112b] hover:text-[#05112b]/80 hover:bg-gray-100 rounded-lg transition-colors"

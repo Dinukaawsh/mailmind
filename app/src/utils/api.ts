@@ -8,6 +8,104 @@ const isWebhook =
   API_BASE_URL.includes("webhook") &&
   process.env.NEXT_PUBLIC_USE_WEBHOOK === "true";
 
+// Track if we're already handling a session expiration to prevent multiple redirects
+let isHandlingSessionExpiration = false;
+
+// Handle session expiration with user-friendly notification
+function handleSessionExpiration(
+  message: string = "Session expired. Please login again."
+) {
+  // Prevent multiple redirects if multiple API calls fail simultaneously
+  if (isHandlingSessionExpiration) {
+    return;
+  }
+  isHandlingSessionExpiration = true;
+
+  try {
+    if (
+      typeof window !== "undefined" &&
+      window.document &&
+      window.document.body
+    ) {
+      // Show notification to user (with error handling)
+      try {
+        const notification = document.createElement("div");
+        notification.style.cssText = `
+          position: fixed;
+          top: 20px;
+          right: 20px;
+          background: #ef4444;
+          color: white;
+          padding: 16px 24px;
+          border-radius: 8px;
+          box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+          z-index: 10000;
+          font-family: system-ui, -apple-system, sans-serif;
+          font-size: 14px;
+          max-width: 400px;
+        `;
+        notification.textContent =
+          "⚠️ " + message + " Redirecting to login in 3 seconds...";
+
+        // Safely append to body
+        if (document.body) {
+          document.body.appendChild(notification);
+        }
+      } catch (domError) {
+        // If DOM manipulation fails, just log and continue with redirect
+        console.warn(
+          "Failed to show session expiration notification:",
+          domError
+        );
+      }
+
+      // Redirect after 3 seconds to give user time to see the message
+      // Use try-catch to handle any redirect errors
+      const redirectTimeout = setTimeout(() => {
+        try {
+          const currentPath = window.location.pathname || "/";
+          window.location.href =
+            "/login?redirect=" + encodeURIComponent(currentPath);
+        } catch (redirectError) {
+          // Fallback: try simple redirect without redirect param
+          console.error("Redirect error:", redirectError);
+          try {
+            window.location.href = "/login";
+          } catch (fallbackError) {
+            // Last resort: reload page which will trigger middleware redirect
+            console.error("Fallback redirect failed:", fallbackError);
+            window.location.reload();
+          }
+        }
+      }, 3000);
+
+      // Store timeout ID in case we need to clear it (though we probably won't)
+      // This prevents memory leaks if the function is called multiple times
+      (window as any).__sessionExpirationTimeout = redirectTimeout;
+    } else {
+      // If we're in SSR or document isn't ready, just redirect immediately
+      // This shouldn't happen in normal client-side usage, but safety first
+      if (typeof window !== "undefined") {
+        try {
+          window.location.href = "/login";
+        } catch (error) {
+          console.error("Failed to redirect on session expiration:", error);
+        }
+      }
+    }
+  } catch (error) {
+    // Catch-all error handler - if anything goes wrong, try to redirect anyway
+    console.error("Error handling session expiration:", error);
+    try {
+      if (typeof window !== "undefined") {
+        window.location.href = "/login";
+      }
+    } catch (finalError) {
+      console.error("Final redirect attempt failed:", finalError);
+    }
+  }
+}
+
 export async function fetchWithError<T>(
   endpoint: string,
   options?: RequestInit
@@ -73,15 +171,15 @@ export async function fetchWithError<T>(
 
   // Handle 401 Unauthorized - token expired or invalid
   if (response.status === 401) {
-    // Clear any stale auth state and redirect to login
-    if (typeof window !== "undefined") {
-      // Clear auth token cookie by setting it to empty (handled by middleware, but ensure client-side redirect)
-      window.location.href =
-        "/login?redirect=" + encodeURIComponent(window.location.pathname);
-    }
     const errorData = await response
       .json()
       .catch(() => ({ error: "Unauthorized" }));
+
+    // Show user-friendly notification and redirect after delay
+    handleSessionExpiration(
+      errorData.message || "Your session has expired. Please login again."
+    );
+
     throw new Error(
       errorData.message || "Session expired. Please login again."
     );
@@ -98,7 +196,15 @@ export async function fetchWithError<T>(
     );
   }
 
-  return response.json();
+  // Safely parse JSON response with error handling
+  try {
+    return await response.json();
+  } catch (jsonError) {
+    // If response is not JSON (empty body, HTML error page, etc.)
+    throw new Error(
+      `Failed to parse response as JSON. Status: ${response.status} ${response.statusText}`
+    );
+  }
 }
 
 // Dashboard API

@@ -60,6 +60,15 @@ export default function UnsubscribersPage() {
       // Fetch CSV from API
       const response = await fetch("/api/unsubscribers/export");
 
+      // Handle 401 Unauthorized - token expired or invalid
+      if (response.status === 401) {
+        if (typeof window !== "undefined") {
+          window.location.href =
+            "/login?redirect=" + encodeURIComponent(window.location.pathname);
+        }
+        return;
+      }
+
       if (!response.ok) {
         throw new Error("Failed to export unsubscribers");
       }

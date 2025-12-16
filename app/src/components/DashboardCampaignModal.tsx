@@ -63,6 +63,13 @@ export default function DashboardCampaignModal({
     const fetchOpensCount = async () => {
       try {
         const response = await fetch("/api/campaigns/tracked-emails");
+        // Handle 401 Unauthorized - token expired or invalid
+        if (response.status === 401) {
+          if (typeof window !== "undefined") {
+            window.location.href = "/login?redirect=" + encodeURIComponent(window.location.pathname);
+          }
+          return;
+        }
         if (response.ok) {
           const data = await response.json();
           setOpensCount(data[campaign.id] || 0);
@@ -97,6 +104,14 @@ export default function DashboardCampaignModal({
             },
             body: JSON.stringify({ s3Url: bodyImageUrl }),
           });
+
+          // Handle 401 Unauthorized - token expired or invalid
+          if (response.status === 401) {
+            if (typeof window !== "undefined") {
+              window.location.href = "/login?redirect=" + encodeURIComponent(window.location.pathname);
+            }
+            return;
+          }
 
           if (response.ok) {
             const data = await response.json();

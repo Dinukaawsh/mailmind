@@ -1,14 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import {
-  Upload,
-  X,
-  Image as ImageIcon,
-  Eye,
-  Trash2,
-  Search,
-} from "lucide-react";
+import { Upload, X, Eye, Trash2, Search } from "lucide-react";
 import { campaignApi, domainApi, unsubscriberApi } from "../utils/api";
 import { Domain, Unsubscriber } from "../types";
 import toast from "react-hot-toast";
@@ -60,9 +53,9 @@ export default function CreateCampaignModal({
   const [selectedLeads, setSelectedLeads] = useState<Set<number>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
   const [domains, setDomains] = useState<Domain[]>([]);
+  // Image upload removed – keep state only if needed elsewhere
   const [bodyImage, setBodyImage] = useState<string>("");
   const [bodyImageFile, setBodyImageFile] = useState<File | null>(null);
-  const [bodyImageS3Url, setBodyImageS3Url] = useState<string>("");
   const [csvFileS3Url, setCsvFileS3Url] = useState<string>("");
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [previewLead, setPreviewLead] = useState<any | null>(null);
@@ -127,9 +120,9 @@ export default function CreateCampaignModal({
     setHasValidEmailColumn(false);
     setSelectedLeads(new Set());
     setSearchQuery("");
+    // Reset image-related state (image upload is disabled in UI)
     setBodyImage("");
     setBodyImageFile(null);
-    setBodyImageS3Url("");
     setCsvFileS3Url("");
   };
 
@@ -333,37 +326,7 @@ export default function CreateCampaignModal({
     });
   };
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please upload an image file");
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("Image size must be less than 5MB");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const base64String = reader.result as string;
-      setBodyImage(base64String);
-      setBodyImageFile(file);
-      toast.success("Image uploaded successfully");
-    };
-    reader.onerror = () => {
-      toast.error("Failed to read image file");
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const removeImage = () => {
-    setBodyImage("");
-    setBodyImageFile(null);
-  };
+  // Image upload handlers removed – image upload is disabled in UI
 
   const replacePlaceholders = (template: string, lead: any): string => {
     let result = template;
@@ -463,13 +426,21 @@ export default function CreateCampaignModal({
 
     // Handle 401 Unauthorized - token expired or invalid
     if (response.status === 401) {
-      if (typeof window !== "undefined") {
-        window.location.href =
-          "/login?redirect=" + encodeURIComponent(window.location.pathname);
-      }
       const errorData = await response
         .json()
         .catch(() => ({ error: "Unauthorized" }));
+      toast.error(
+        errorData.message ||
+          "Your session has expired. Redirecting to login in 3 seconds...",
+        { duration: 3000 }
+      );
+      // Redirect after 3 seconds to give user time to see the message
+      setTimeout(() => {
+        if (typeof window !== "undefined") {
+          window.location.href =
+            "/login?redirect=" + encodeURIComponent(window.location.pathname);
+        }
+      }, 3000);
       throw new Error(
         errorData.message || "Session expired. Please login again."
       );
@@ -500,13 +471,6 @@ export default function CreateCampaignModal({
     try {
       setLoading(true);
 
-      let bodyImageUrl = "";
-      if (bodyImageFile) {
-        toast.loading("Uploading image to S3...", { id: "upload-image" });
-        bodyImageUrl = await uploadFileToS3(bodyImageFile, "image");
-        toast.success("Image uploaded successfully", { id: "upload-image" });
-      }
-
       let csvFileUrl = "";
       if (csvFile) {
         toast.loading("Uploading CSV file to S3...", { id: "upload-csv" });
@@ -527,8 +491,8 @@ export default function CreateCampaignModal({
         domainId: formData.domainId,
         subject: formData.subject,
         template: formData.template,
-        bodyImage: bodyImageUrl,
-        bodyImageS3Url: bodyImageUrl,
+        bodyImage: "",
+        bodyImageS3Url: "",
         csvFileS3Url: csvFileUrl,
         followUpTemplate: formData.followUpTemplate,
         followUpDelay: parseInt(formData.followUpDelay) || 7,
@@ -925,47 +889,7 @@ export default function CreateCampaignModal({
                   helperText="Supports Markdown (bold, underline, lists, links) and CSV placeholders."
                   required
                 />
-
-                {/* Body Image Upload */}
-                <div className="mt-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Email Body Image (Optional)
-                  </label>
-                  {bodyImage ? (
-                    <div className="relative border border-gray-300 rounded-lg p-4 bg-gray-50">
-                      <img
-                        src={bodyImage}
-                        alt="Body preview"
-                        className="max-h-48 mx-auto rounded"
-                      />
-                      <button
-                        type="button"
-                        onClick={removeImage}
-                        className="absolute top-2 right-2 text-red-600 hover:text-red-800"
-                      >
-                        <X className="w-5 h-5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex justify-center px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-lg hover:border-[#beb7c9] transition-colors">
-                      <div className="space-y-1 text-center">
-                        <ImageIcon className="mx-auto h-8 w-8 text-gray-400" />
-                        <div className="flex text-sm text-gray-600">
-                          <label className="relative cursor-pointer bg-white rounded-md font-medium text-[#05112b] hover:text-[#05112b]/80">
-                            <span>Upload image</span>
-                            <input
-                              type="file"
-                              className="sr-only"
-                              accept="image/*"
-                              onChange={handleImageUpload}
-                            />
-                          </label>
-                        </div>
-                        <p className="text-xs text-gray-500">Max 5MB</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                {/* Image upload for campaign emails has been disabled intentionally */}
               </div>
 
               {/* Schedule */}
