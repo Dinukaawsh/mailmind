@@ -886,7 +886,7 @@ export default function CampaignsPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-lg transition-all duration-300 hover:border-blue-300 transform hover:scale-105">
+        {/* <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-lg transition-all duration-300 hover:border-blue-300 transform hover:scale-105">
           <div className="flex items-center justify-between">
             <div className="flex-1">
               <p className="text-sm font-medium text-gray-600 uppercase tracking-wide">
@@ -908,9 +908,45 @@ export default function CampaignsPage() {
               <Activity className="w-8 h-8 text-blue-600" />
             </div>
           </div>
-        </div>
+        </div> */}
 
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-lg transition-all duration-300 hover:border-indigo-300 transform hover:scale-105">
+          <div className="flex items-center justify-between">
+            <div className="flex-1">
+              <p className="text-sm font-medium text-gray-600 uppercase tracking-wide">
+                Unique Leads
+              </p>
+              <p className="mt-3 text-4xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent">
+                {(() => {
+                  // Collect all emails from all active campaigns
+                  const allEmails = campaigns
+                    .filter((c) => c.isActive !== false)
+                    .flatMap((c) =>
+                      (c.csvData || [])
+                        .map((lead: any) => lead?.Email || lead?.email || "")
+                        .filter((email: string) => email && email.trim() !== "")
+                    );
+
+                  // Get unique emails (case-insensitive, trimmed)
+                  const uniqueEmails = new Set(
+                    allEmails.map((email: string) => email.trim().toLowerCase())
+                  );
+
+                  return uniqueEmails.size;
+                })()}
+              </p>
+              <p className="mt-2 text-sm text-gray-500 flex items-center">
+                <Users className="w-3 h-3 mr-1 text-indigo-600" />
+                Unique contacts across all campaigns
+              </p>
+            </div>
+            <div className="ml-4 p-3 bg-gradient-to-br from-indigo-50 to-purple-50 rounded-xl">
+              <Users className="w-8 h-8 text-indigo-600" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 hover:shadow-lg transition-all duration-300 hover:border-purple-300 transform hover:scale-105">
           <div className="flex items-center justify-between">
             <div className="flex-1">
               <p className="text-sm font-medium text-gray-600 uppercase tracking-wide">
@@ -922,12 +958,12 @@ export default function CampaignsPage() {
                   .reduce((sum, c) => sum + (c.csvData?.length || 0), 0)}
               </p>
               <p className="mt-2 text-sm text-gray-500 flex items-center">
-                <Users className="w-3 h-3 mr-1 text-indigo-600" />
-                Contacts loaded
+                <Users className="w-3 h-3 mr-1 text-purple-600" />
+                Total contacts (including duplicates)
               </p>
             </div>
-            <div className="ml-4 p-3 bg-gradient-to-br from-indigo-50 to-purple-50 rounded-xl">
-              <Users className="w-8 h-8 text-indigo-600" />
+            <div className="ml-4 p-3 bg-gradient-to-br from-purple-50 to-pink-50 rounded-xl">
+              <Users className="w-8 h-8 text-purple-600" />
             </div>
           </div>
         </div>

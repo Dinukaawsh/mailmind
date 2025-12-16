@@ -29,14 +29,27 @@ function formatTimeAgo(timestamp: string | Date): string {
 let client: MongoClient | null = null;
 
 async function getMongoClient() {
-  if (!client) {
-    const uri = process.env.MONGODB_URI;
-    if (!uri) {
-      throw new Error("MONGODB_URI environment variable is not set");
-    }
-    client = new MongoClient(uri);
-    await client.connect();
+  const uri = process.env.MONGODB_URI;
+  if (!uri) {
+    throw new Error("MONGODB_URI environment variable is not set");
   }
+
+  // Check if client exists and is still connected
+  if (client) {
+    try {
+      // Ping the server to check if connection is alive
+      await client.db("admin").command({ ping: 1 });
+      return client;
+    } catch (error) {
+      // Connection is closed, reset client and reconnect
+      console.log("MongoDB connection closed, reconnecting...");
+      client = null;
+    }
+  }
+
+  // Create new connection
+  client = new MongoClient(uri);
+  await client.connect();
   return client;
 }
 

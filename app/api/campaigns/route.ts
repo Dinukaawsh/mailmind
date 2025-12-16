@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { MongoClient } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
 import {
   ensureStartDateTime,
   getScheduleFieldsForResponse,
@@ -25,6 +25,47 @@ async function getMongoClient() {
   return client;
 }
 
+// Sync campaign statuses from campaignSummaries collection
+async function syncCampaignStatuses(
+  db: any,
+  campaignIds: string[]
+): Promise<void> {
+  try {
+    if (campaignIds.length === 0) return;
+
+    const summariesCollection = db.collection("campaignSummaries");
+    const campaignsCollection = db.collection("campaigns");
+
+    // Find all completed campaigns in campaignSummaries
+    const completedSummaries = await summariesCollection
+      .find({
+        campaignId: { $in: campaignIds },
+        status: "Completed",
+      })
+      .toArray();
+
+    // Update status for each completed campaign
+    for (const summary of completedSummaries) {
+      if (ObjectId.isValid(summary.campaignId)) {
+        await campaignsCollection.updateOne(
+          { _id: new ObjectId(summary.campaignId) },
+          {
+            $set: {
+              status: "completed",
+            },
+          }
+        );
+        console.log(
+          `✅ Synced campaign ${summary.campaignId} status to 'completed'`
+        );
+      }
+    }
+  } catch (error) {
+    console.error("Error syncing campaign statuses:", error);
+    // Don't throw - we still want to return campaigns even if sync fails
+  }
+}
+
 // GET: Fetch all campaigns
 export async function GET() {
   try {
@@ -45,8 +86,18 @@ export async function GET() {
     // Fetch all campaigns, sorted by createdAt (newest first)
     const data = await collection.find({}).sort({ createdAt: -1 }).toArray();
 
+    // Sync campaign statuses from campaignSummaries (for completed campaigns)
+    const campaignIds = data.map((item) => item._id.toString());
+    await syncCampaignStatuses(db, campaignIds);
+
+    // Re-fetch campaigns after status sync to get updated statuses
+    const updatedData = await collection
+      .find({})
+      .sort({ createdAt: -1 })
+      .toArray();
+
     // Transform to match frontend format
-    const formattedData = data.map((item) => {
+    const formattedData = updatedData.map((item) => {
       const scheduleFields = getScheduleFieldsForResponse(item as any);
       return {
         id: item._id.toString(),

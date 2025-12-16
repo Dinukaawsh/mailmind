@@ -50,6 +50,227 @@ function deduplicateLogs(logs: string[]): string[] {
   return unique;
 }
 
+// Fetch logs from emailLogs collection and format them
+async function fetchLogsFromEmailLogs(campaignId: string): Promise<string[]> {
+  try {
+    if (!process.env.MONGODB_URI || !process.env.MONGODB_DATABASE) {
+      return [];
+    }
+
+    const mongoClient = await getMongoClient();
+    const db = mongoClient.db(process.env.MONGODB_DATABASE || "mailmind");
+    const emailLogsCollection = db.collection("emailLogs");
+
+    // Fetch all email logs for this campaign, sorted by timestamp
+    // Note: campaignId in emailLogs is stored as string, so we compare as string
+    const emailLogs = await emailLogsCollection
+      .find({ campaignId: campaignId })
+      .sort({ timeStamp: 1 }) // Sort by timestamp ascending
+      .toArray();
+
+    console.log(
+      `📧 Fetched ${emailLogs.length} logs from emailLogs for campaign ${campaignId}`
+    );
+
+    // Format each email log as a JSON string
+    const formattedLogs = emailLogs.map((log) => {
+      return JSON.stringify({
+        Email: log.email,
+        Subject: log.subject,
+        Body: log.body,
+        Random_Delay_Used: log.randomDelay,
+        Status: log.status,
+        Sent_Timestamp: log.timeStamp,
+        TrackingId: log.trackingId,
+      });
+    });
+
+    return formattedLogs;
+  } catch (error) {
+    console.error("Error fetching logs from emailLogs:", error);
+    return [];
+  }
+}
+
+// Fetch completion summary from campaignSummaries collection
+async function fetchCampaignSummary(
+  campaignId: string
+): Promise<{ isComplete: boolean; completionMessage?: string }> {
+  try {
+    if (!process.env.MONGODB_URI || !process.env.MONGODB_DATABASE) {
+      return { isComplete: false };
+    }
+
+    const mongoClient = await getMongoClient();
+    const db = mongoClient.db(process.env.MONGODB_DATABASE || "mailmind");
+    const summariesCollection = db.collection("campaignSummaries");
+
+    // Note: campaignId in campaignSummaries is stored as string
+    const summary = await summariesCollection.findOne({
+      campaignId: campaignId,
+    });
+
+    if (!summary) {
+      console.log(
+        `📊 No summary found in campaignSummaries for campaign ${campaignId}`
+      );
+      return { isComplete: false };
+    }
+
+    console.log(
+      `📊 Found summary for campaign ${campaignId}: status=${summary.status}, totalSent=${summary.totalEmailSent}`
+    );
+
+    // Format completion message
+    const totalSent = summary.totalEmailSent || "0";
+    const startTime = summary.startTime;
+    const endTime = summary.endTime;
+    const duration = summary.duration;
+
+    let message = `✅ Campaign completed successfully!\n📧 Total emails sent: ${totalSent}`;
+
+    // Add start time if available
+    if (startTime && startTime.trim() !== "") {
+      try {
+        const start = new Date(startTime);
+        if (!isNaN(start.getTime())) {
+          message += `\n⏰ Started: ${start.toLocaleString()}`;
+        }
+      } catch (e) {
+        // Invalid date, skip
+      }
+    }
+
+    // Add end time if available
+    if (endTime && endTime.trim() !== "") {
+      try {
+        const end = new Date(endTime);
+        if (!isNaN(end.getTime())) {
+          message += `\n⏰ Ended: ${end.toLocaleString()}`;
+        }
+      } catch (e) {
+        // Invalid date, skip
+      }
+    }
+
+    // Calculate duration if we have both times and duration is not provided or invalid
+    if (
+      startTime &&
+      startTime.trim() !== "" &&
+      endTime &&
+      endTime.trim() !== ""
+    ) {
+      try {
+        const start = new Date(startTime);
+        const end = new Date(endTime);
+        if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+          if (
+            !duration ||
+            duration === "0" ||
+            duration === "NaN" ||
+            isNaN(Number(duration))
+          ) {
+            const diffMs = end.getTime() - start.getTime();
+            const diffMins = Math.round(diffMs / 60000);
+            if (diffMins > 0) {
+              message += `\n⏱️ Duration: ${diffMins} minutes`;
+            }
+          }
+        }
+      } catch (e) {
+        // Error calculating, skip
+      }
+    }
+
+    // Add duration if provided and valid
+    if (
+      duration &&
+      duration !== "0" &&
+      duration !== "NaN" &&
+      !isNaN(Number(duration))
+    ) {
+      const durationNum = Number(duration);
+      if (durationNum > 0) {
+        message += `\n⏱️ Duration: ${durationNum} minute${
+          durationNum !== 1 ? "s" : ""
+        }`;
+      }
+    }
+
+    return {
+      isComplete: summary.status === "Completed",
+      completionMessage: message,
+    };
+  } catch (error) {
+    console.error("Error fetching campaign summary:", error);
+    return { isComplete: false };
+  }
+}
+
+// Combine logs from emailLogs and campaignSummaries, then save to campaignLogs
+async function combineAndSaveLogs(campaignId: string): Promise<void> {
+  try {
+    if (!process.env.MONGODB_URI || !process.env.MONGODB_DATABASE) {
+      console.warn("MongoDB not configured, skipping log combination");
+      return;
+    }
+
+    // Fetch logs from emailLogs
+    const emailLogs = await fetchLogsFromEmailLogs(campaignId);
+
+    // Fetch summary from campaignSummaries
+    const summary = await fetchCampaignSummary(campaignId);
+
+    // Combine logs
+    const allLogs = [...emailLogs];
+    if (summary.isComplete && summary.completionMessage) {
+      allLogs.push(summary.completionMessage);
+    }
+
+    // Deduplicate and save to campaignLogs
+    const uniqueLogs = deduplicateLogs(allLogs);
+
+    const mongoClient = await getMongoClient();
+    const db = mongoClient.db(process.env.MONGODB_DATABASE || "mailmind");
+    const campaignLogsCollection = db.collection("campaignLogs");
+
+    // Upsert to campaignLogs
+    await campaignLogsCollection.updateOne(
+      { campaignId: campaignId },
+      {
+        $set: {
+          logs: uniqueLogs,
+          isComplete: summary.isComplete,
+          completionMessage: summary.completionMessage || null,
+          lastUpdated: new Date(),
+        },
+      },
+      { upsert: true }
+    );
+
+    // Update campaign status to 'completed' if campaign is complete
+    if (summary.isComplete && ObjectId.isValid(campaignId)) {
+      await db.collection("campaigns").updateOne(
+        { _id: new ObjectId(campaignId) },
+        {
+          $set: {
+            status: "completed",
+          },
+        }
+      );
+      console.log(
+        `✅ Campaign ${campaignId} status updated to 'completed' (from combineAndSaveLogs)`
+      );
+    }
+
+    console.log(
+      `✅ Combined and saved ${uniqueLogs.length} logs for campaign ${campaignId}`
+    );
+  } catch (error) {
+    console.error("Error combining and saving logs:", error);
+  }
+}
+
 // Save logs to MongoDB
 async function saveLogsToDatabase(
   campaignId: string,
@@ -282,6 +503,14 @@ export async function POST(
 
     logsStore[id].lastUpdated = new Date();
 
+    // If campaign is complete, combine logs from emailLogs and campaignSummaries
+    if (isComplete) {
+      // Combine logs from database collections (async, don't wait)
+      combineAndSaveLogs(id).catch((error) => {
+        console.error("Background log combination failed:", error);
+      });
+    }
+
     // Save logs to MongoDB (async, don't wait)
     // Save all current logs, not just new ones
     if (logMessages.length > 0 || isComplete) {
@@ -317,7 +546,7 @@ export async function POST(
   }
 }
 
-// GET: Fetch logs for frontend (always from database - webhook saves logs there)
+// GET: Fetch logs for frontend (from campaignLogs, or combine from emailLogs + campaignSummaries)
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -331,28 +560,133 @@ export async function GET(
       );
     }
 
-    // Always fetch from database - webhook saves logs there
+    // Always check campaignSummaries first to see if campaign is complete
     if (process.env.MONGODB_URI && process.env.MONGODB_DATABASE) {
       try {
         const mongoClient = await getMongoClient();
         const db = mongoClient.db(process.env.MONGODB_DATABASE || "mailmind");
-        const collection = db.collection("campaignLogs");
 
-        const logDocument = await collection.findOne({ campaignId: id });
+        // Check if campaign is complete by looking at campaignSummaries
+        const summary = await fetchCampaignSummary(id);
 
-        if (logDocument) {
-          const logs = Array.isArray(logDocument.logs) ? logDocument.logs : [];
+        // If campaign is complete, always fetch from emailLogs to get all logs
+        if (summary.isComplete) {
+          console.log(
+            `✅ Campaign ${id} is complete, fetching all logs from emailLogs...`
+          );
+
+          // Fetch logs from emailLogs
+          const emailLogs = await fetchLogsFromEmailLogs(id);
+          console.log(
+            `📧 Retrieved ${emailLogs.length} email logs for campaign ${id}`
+          );
+
+          // Combine logs with completion message
+          const allLogs = [...emailLogs];
+          if (summary.completionMessage) {
+            allLogs.push(summary.completionMessage);
+          }
+
+          console.log(
+            `📦 Combined ${allLogs.length} total logs (${emailLogs.length} emails + 1 completion message)`
+          );
+
+          // Save to campaignLogs for future use
+          if (allLogs.length > 0) {
+            const uniqueLogs = deduplicateLogs(allLogs);
+            console.log(
+              `💾 Saving ${uniqueLogs.length} unique logs to campaignLogs for campaign ${id}`
+            );
+
+            const campaignLogsCollection = db.collection("campaignLogs");
+            await campaignLogsCollection.updateOne(
+              { campaignId: id },
+              {
+                $set: {
+                  logs: uniqueLogs,
+                  isComplete: true,
+                  completionMessage: summary.completionMessage || null,
+                  lastUpdated: new Date(),
+                },
+              },
+              { upsert: true }
+            );
+
+            // Update campaign status to 'completed' in campaigns collection
+            if (ObjectId.isValid(id)) {
+              await db.collection("campaigns").updateOne(
+                { _id: new ObjectId(id) },
+                {
+                  $set: {
+                    status: "completed",
+                  },
+                }
+              );
+              console.log(`✅ Campaign ${id} status updated to 'completed'`);
+            }
+
+            return NextResponse.json({
+              logs: uniqueLogs,
+              lastUpdated: new Date(),
+              count: uniqueLogs.length,
+              isComplete: true,
+              completionMessage: summary.completionMessage || null,
+            });
+          } else {
+            console.warn(
+              `⚠️ No logs found for completed campaign ${id} - emailLogs returned empty`
+            );
+          }
+        }
+
+        // If not complete, fetch from emailLogs to get latest logs (webhook saves directly to emailLogs)
+        // Also check campaignLogs and merge to ensure we have all logs
+        const emailLogs = await fetchLogsFromEmailLogs(id);
+        const campaignLogsCollection = db.collection("campaignLogs");
+        const logDocument = await campaignLogsCollection.findOne({
+          campaignId: id,
+        });
+
+        // Merge logs from emailLogs and campaignLogs (if exists)
+        let allLogs = [...emailLogs];
+        if (logDocument && logDocument.logs && logDocument.logs.length > 0) {
+          // Merge: add logs from campaignLogs that aren't in emailLogs
+          const emailLogsSet = new Set(emailLogs.map((log) => log.trim()));
+          const additionalLogs = logDocument.logs.filter(
+            (log: string) => !emailLogsSet.has(log.trim())
+          );
+          allLogs = [...emailLogs, ...additionalLogs];
+        }
+
+        // Deduplicate and save to campaignLogs
+        if (allLogs.length > 0) {
+          const uniqueLogs = deduplicateLogs(allLogs);
+
+          // Update campaignLogs with merged logs
+          await campaignLogsCollection.updateOne(
+            { campaignId: id },
+            {
+              $set: {
+                logs: uniqueLogs,
+                isComplete: false,
+                completionMessage: null,
+                lastUpdated: new Date(),
+              },
+            },
+            { upsert: true }
+          );
+
           return NextResponse.json({
-            logs,
-            lastUpdated: logDocument.lastUpdated || null,
-            count: logs.length,
-            isComplete: logDocument.isComplete || false,
-            completionMessage: logDocument.completionMessage || null,
+            logs: uniqueLogs,
+            lastUpdated: new Date(),
+            count: uniqueLogs.length,
+            isComplete: false,
+            completionMessage: null,
           });
         }
       } catch (dbError) {
         console.error("Database fetch error:", dbError);
-        // Fall through to return empty logs
+        // Fall through to check in-memory store
       }
     }
 
