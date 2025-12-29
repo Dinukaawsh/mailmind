@@ -10,9 +10,8 @@ const readline = require("readline");
 // Load environment variables from .env
 require("dotenv").config({ path: ".env" });
 
-const MONGODB_URI =
-  process.env.MONGODB_URI || "mongodb://localhost:27017/mailmind";
-const MONGODB_DATABASE = process.env.MONGODB_DATABASE || "mailmind";
+const MONGODB_URI = process.env.MONGODB_URI || "";
+const MONGODB_DATABASE = process.env.MONGODB_DATABASE || "";
 
 // User Schema (matching the TypeScript model)
 const UserSchema = new mongoose.Schema(

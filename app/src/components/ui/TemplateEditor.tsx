@@ -12,12 +12,6 @@ import {
   Code,
 } from "lucide-react";
 import DOMPurify from "dompurify";
-import { marked } from "marked";
-
-marked.setOptions({
-  breaks: true,
-  gfm: true,
-});
 
 interface TemplateEditorProps {
   label: string;
@@ -55,25 +49,25 @@ export default function TemplateEditor({
   const applyFormatting = (type: FormatType) => {
     switch (type) {
       case "bold":
-        wrapSelection("**", "**");
+        wrapSelection("<strong>", "</strong>");
         break;
       case "italic":
-        wrapSelection("*", "*");
+        wrapSelection("<em>", "</em>");
         break;
       case "underline":
         wrapSelection("<u>", "</u>");
         break;
       case "bullet":
-        prefixLines("- ");
+        prefixLines("<li>", "</li>", "<ul>", "</ul>");
         break;
       case "number":
-        prefixLines("", true);
+        prefixLines("<li>", "</li>", "<ol>", "</ol>");
         break;
       case "quote":
-        prefixLines("> ");
+        wrapSelection("<blockquote>", "</blockquote>");
         break;
       case "code":
-        wrapSelection("`", "`");
+        wrapSelection("<code>", "</code>");
         break;
       case "link":
         insertLink();
@@ -102,7 +96,12 @@ export default function TemplateEditor({
     });
   };
 
-  const prefixLines = (prefix: string, ordered = false) => {
+  const prefixLines = (
+    openTag: string,
+    closeTag: string,
+    listOpenTag?: string,
+    listCloseTag?: string
+  ) => {
     const textarea = textareaRef.current;
     if (!textarea) return;
 
@@ -110,21 +109,23 @@ export default function TemplateEditor({
     const end = textarea.selectionEnd ?? 0;
     const selectedText = value.slice(start, end) || value;
 
-    const lines = selectedText.split("\n");
+    const lines = selectedText.split("\n").filter((line) => line.trim() !== "");
     const formatted = lines
-      .map((line, index) => {
-        if (ordered) {
-          return `${index + 1}. ${line.trim()}`;
-        }
-        return `${prefix}${line.trim()}`;
+      .map((line) => {
+        return `${openTag}${line.trim()}${closeTag}`;
       })
       .join("\n");
 
+    const wrappedContent =
+      listOpenTag && listCloseTag
+        ? `${listOpenTag}\n${formatted}\n${listCloseTag}`
+        : formatted;
+
     const newValue =
-      value.slice(0, start) + formatted + value.slice(end || value.length);
+      value.slice(0, start) + wrappedContent + value.slice(end || value.length);
     onChange(newValue);
 
-    const cursorPosition = start + formatted.length;
+    const cursorPosition = start + wrappedContent.length;
     requestAnimationFrame(() => {
       textarea.focus();
       textarea.setSelectionRange(cursorPosition, cursorPosition);
@@ -138,7 +139,7 @@ export default function TemplateEditor({
     const start = textarea.selectionStart ?? 0;
     const end = textarea.selectionEnd ?? 0;
     const selectedText = value.slice(start, end) || "link text";
-    const linkTemplate = `[${selectedText}](https://example.com)`;
+    const linkTemplate = `<a href="https://example.com">${selectedText}</a>`;
 
     const newValue = value.slice(0, start) + linkTemplate + value.slice(end);
     onChange(newValue);
@@ -171,8 +172,32 @@ export default function TemplateEditor({
 
   const previewHtml = useMemo(() => {
     if (!value.trim()) return "";
-    const rawHtml = marked.parse(value);
-    return DOMPurify.sanitize(rawHtml as unknown as string);
+    // Sanitize HTML directly - no Markdown parsing needed
+    return DOMPurify.sanitize(value, {
+      ALLOWED_TAGS: [
+        "p",
+        "br",
+        "strong",
+        "em",
+        "u",
+        "ul",
+        "ol",
+        "li",
+        "blockquote",
+        "code",
+        "pre",
+        "a",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "div",
+        "span",
+      ],
+      ALLOWED_ATTR: ["href", "target", "rel"],
+    });
   }, [value]);
 
   const formattingButtons: {
@@ -275,7 +300,7 @@ export default function TemplateEditor({
       <div className="mt-4 border border-gray-200 rounded-lg p-4 bg-gray-50">
         <div className="flex items-center justify-between text-xs text-gray-500 uppercase tracking-wide">
           <span>Live Preview</span>
-          <span>Markdown Supported</span>
+          <span>HTML Supported</span>
         </div>
         <div className="mt-3 bg-white border border-gray-100 rounded-lg p-4 text-sm text-gray-900 min-h-[120px] overflow-auto">
           {previewHtml ? (
@@ -285,9 +310,9 @@ export default function TemplateEditor({
             />
           ) : (
             <p className="text-gray-400 italic">
-              Start typing to see formatted preview (supports **bold**,
-              *italic*,
-              <u> underline</u>, lists, links, and more).
+              Start typing to see formatted preview (supports HTML tags like
+              <strong> &lt;strong&gt;</strong>, <em>&lt;em&gt;</em>,
+              <u> &lt;u&gt;</u>, lists, links, and more).
             </p>
           )}
         </div>

@@ -886,7 +886,7 @@ export default function CreateCampaignModal({
                   }}
                   error={errors.template}
                   csvColumns={csvColumns}
-                  helperText="Supports Markdown (bold, underline, lists, links) and CSV placeholders."
+                  helperText="Supports HTML (bold, underline, lists, links) and CSV placeholders."
                   required
                 />
                 {/* Image upload for campaign emails has been disabled intentionally */}

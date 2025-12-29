@@ -3,7 +3,6 @@
 import { useMemo } from "react";
 import { X } from "lucide-react";
 import DOMPurify from "dompurify";
-import { marked } from "marked";
 
 interface PreviewModalProps {
   isOpen: boolean;
@@ -28,8 +27,32 @@ export default function PreviewModal({
 
   const formattedBody = useMemo(() => {
     if (!previewContent?.trim()) return "";
-    const html = marked.parse(previewContent);
-    return DOMPurify.sanitize(html as unknown as string);
+    // Sanitize HTML directly - no Markdown parsing needed
+    return DOMPurify.sanitize(previewContent, {
+      ALLOWED_TAGS: [
+        "p",
+        "br",
+        "strong",
+        "em",
+        "u",
+        "ul",
+        "ol",
+        "li",
+        "blockquote",
+        "code",
+        "pre",
+        "a",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "div",
+        "span",
+      ],
+      ALLOWED_ATTR: ["href", "target", "rel"],
+    });
   }, [previewContent]);
 
   return (

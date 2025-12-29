@@ -4,7 +4,6 @@ import { useState, useEffect, useMemo } from "react";
 import { X, Eye, Mail, MessageSquare, RefreshCw, Clock } from "lucide-react";
 import { Campaign, CampaignReply } from "../types";
 import DOMPurify from "dompurify";
-import { marked } from "marked";
 import { getScheduleDisplay } from "../utils/schedule";
 
 type CampaignDetailsTab = "overview" | "leads" | "replies";
@@ -47,8 +46,32 @@ export default function CampaignDetailsModal({
 
   const formattedTemplate = useMemo(() => {
     if (!campaign?.template?.trim()) return "";
-    const html = marked.parse(campaign.template);
-    return DOMPurify.sanitize(html as unknown as string);
+    // Sanitize HTML directly - no Markdown parsing needed
+    return DOMPurify.sanitize(campaign.template, {
+      ALLOWED_TAGS: [
+        "p",
+        "br",
+        "strong",
+        "em",
+        "u",
+        "ul",
+        "ol",
+        "li",
+        "blockquote",
+        "code",
+        "pre",
+        "a",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "div",
+        "span",
+      ],
+      ALLOWED_ATTR: ["href", "target", "rel"],
+    });
   }, [campaign?.template]);
 
   useEffect(() => {
@@ -167,7 +190,9 @@ export default function CampaignDetailsModal({
           // Handle 401 Unauthorized - token expired or invalid
           if (response.status === 401) {
             if (typeof window !== "undefined") {
-              window.location.href = "/login?redirect=" + encodeURIComponent(window.location.pathname);
+              window.location.href =
+                "/login?redirect=" +
+                encodeURIComponent(window.location.pathname);
             }
             return;
           }
