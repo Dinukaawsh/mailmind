@@ -27,8 +27,27 @@ export default function PreviewModal({
 
   const formattedBody = useMemo(() => {
     if (!previewContent?.trim()) return "";
+
+    // Check if content already contains HTML tags
+    const hasHtmlTags = /<[^>]+>/.test(previewContent);
+
+    let processedContent = previewContent;
+
+    // If no HTML tags, convert newlines to <br> tags for proper display
+    if (!hasHtmlTags) {
+      // Convert newlines to <br> tags, preserving empty lines
+      processedContent = previewContent
+        .split("\n")
+        .map((line) => (line.trim() === "" ? "<br>" : line))
+        .join("<br>");
+    } else {
+      // If HTML exists, also convert newlines to <br> for better display
+      // This ensures line breaks are preserved even when mixing HTML and plain text
+      processedContent = previewContent.replace(/\n/g, "<br>");
+    }
+
     // Sanitize HTML directly - no Markdown parsing needed
-    return DOMPurify.sanitize(previewContent, {
+    return DOMPurify.sanitize(processedContent, {
       ALLOWED_TAGS: [
         "p",
         "br",

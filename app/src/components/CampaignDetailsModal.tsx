@@ -46,8 +46,28 @@ export default function CampaignDetailsModal({
 
   const formattedTemplate = useMemo(() => {
     if (!campaign?.template?.trim()) return "";
+
+    const template = campaign.template;
+    // Check if content already contains HTML tags
+    const hasHtmlTags = /<[^>]+>/.test(template);
+
+    let processedTemplate = template;
+
+    // If no HTML tags, convert newlines to <br> tags for proper display
+    if (!hasHtmlTags) {
+      // Convert newlines to <br> tags, preserving empty lines
+      processedTemplate = template
+        .split("\n")
+        .map((line) => (line.trim() === "" ? "<br>" : line))
+        .join("<br>");
+    } else {
+      // If HTML exists, also convert newlines to <br> for better display
+      // This ensures line breaks are preserved even when mixing HTML and plain text
+      processedTemplate = template.replace(/\n/g, "<br>");
+    }
+
     // Sanitize HTML directly - no Markdown parsing needed
-    return DOMPurify.sanitize(campaign.template, {
+    return DOMPurify.sanitize(processedTemplate, {
       ALLOWED_TAGS: [
         "p",
         "br",

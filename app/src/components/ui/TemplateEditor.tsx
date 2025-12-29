@@ -172,8 +172,27 @@ export default function TemplateEditor({
 
   const previewHtml = useMemo(() => {
     if (!value.trim()) return "";
+
+    // Check if content already contains HTML tags
+    const hasHtmlTags = /<[^>]+>/.test(value);
+
+    let processedValue = value;
+
+    // If no HTML tags, convert newlines to <br> tags for proper display
+    if (!hasHtmlTags) {
+      // Convert newlines to <br> tags, preserving empty lines
+      processedValue = value
+        .split("\n")
+        .map((line) => (line.trim() === "" ? "<br>" : line))
+        .join("<br>");
+    } else {
+      // If HTML exists, also convert newlines to <br> for better display
+      // This ensures line breaks are preserved even when mixing HTML and plain text
+      processedValue = value.replace(/\n/g, "<br>");
+    }
+
     // Sanitize HTML directly - no Markdown parsing needed
-    return DOMPurify.sanitize(value, {
+    return DOMPurify.sanitize(processedValue, {
       ALLOWED_TAGS: [
         "p",
         "br",
